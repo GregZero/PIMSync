@@ -1,0 +1,39 @@
+# Journal des versions PIMSync
+
+Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`. Il augmente à chaque exécution du workflow, quel que soit le contenu : il identifie l’APK installée mais ne désigne pas une fonctionnalité. Chaque livraison ci-dessous indique donc le commit ou la date, et la version de l’APK lorsqu’elle a été testée.
+
+Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
+
+## Livraison du 16 novembre 2026 — lots 1 et 2 (commit `a7545da`, à valider)
+
+APK : **0.1.34** (compilation GitHub Actions réussie). Les résultats d’essais sur les téléphones n’ont pas encore été consignés.
+
+Note : la compilation 33 (12 novembre, branche renommée `feature/claude-dev`) contient encore le code de la livraison du 11 novembre, sans les lots 1 et 2.
+
+### Lot 1 — fiabilité
+- Un contact en conflit reste visible dans Contacts : un téléphone qui n’en a pas de copie locale en reçoit une (sa propre version, sinon la plus récente). Aucune version n’est perdue.
+- Identifiant d’appareil : un identifiant enregistré n’est jamais modifié ; sinon `tel-` + six derniers caractères de l’identifiant Android (aléatoire si Android n’en fournit pas). Fini la valeur par défaut `telephone-a`.
+- Fichiers du journal illisibles : mise de côté après 10 minutes pour un fichier complet mais inutilisable, signalée dans le résultat du sync ; les fichiers incomplets ou d’une version plus récente continuent de bloquer, avec un message plus clair.
+- Codec vCard : types multiples (`TYPE=CELL;TYPE=VOICE`) reconnus, retours chariot dans les notes, libellés personnalisés contenant `:`, `;` ou des guillemets. 10 tests unitaires.
+
+### Lot 2 — suivi des conflits
+- Bouton **Synchroniser maintenant**.
+- Synchronisation périodique d’environ 15 minutes, programmée à l’activation du compte et au lancement.
+- Notification de conflit, une fois par nouveau conflit, avec ouverture de la liste des conflits ; demande d’autorisation sur Android 13 et plus.
+- Tests du moteur : résolution, choix des versions affichées, politique de mise à l’écart, suggestion d’identifiant, décisions de notification.
+
+## Livraison du 11 novembre 2026 — interface de conflits de contacts (commit `01f8aa3`)
+
+APK testée : **0.1.32** (compilation 32) — validée. La compilation 33 reprend le même code après le renommage de la branche.
+
+- Bouton **Résoudre les conflits de contacts** : liste, comparaison des versions champ par champ (champs différents marqués ≠), choix d’une version ou de la suppression avec confirmation.
+- La résolution écrit une nouvelle opération qui remplace toutes les versions concurrentes ; les anciennes restent dans le journal.
+- Le résultat du sync affiche « ATTENTION : N conflit(s) de contact à résoudre ».
+- Résultat des essais : deux versions affichées avec leurs différences ; après résolution, le contact réapparaît sur les deux téléphones.
+
+## État de départ — version 0.1.29
+
+- Moteur d’opérations immuables avec vecteurs de version, conflits conservés, marqueurs de suppression.
+- Accès SAF au dossier synchronisé par Syncthing-Fork.
+- Compte Android PIMSync et synchroniseur Contacts bidirectionnel limité aux objets `pimsync-test-*`.
+- Conflits de contacts détectés par le moteur mais non signalés à l’utilisateur.

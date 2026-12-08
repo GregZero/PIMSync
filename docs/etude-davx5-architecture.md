@@ -1,6 +1,6 @@
 # Étude DAVx⁵ et choix d’architecture PIMSync
 
-**État de l’étude : 6 novembre 2026**
+**État de l’étude : 8 décembre 2026**
 
 ## Ce que fait DAVx⁵
 
@@ -28,10 +28,13 @@ Je ne recommande pas un fork DAVx⁵ à ce stade : la synchronisation de PIMSync
 
 ## Suite proposée
 
+L’état détaillé et la feuille de route à jour sont dans [suivi-developpement.md](suivi-developpement.md). En résumé :
+
 1. **Terminé** : correctif de mise en page Android, avec parcours de tests ciblés validés sur les téléphones.
-2. **Validé sur deux appareils** : export vCard confirmé vers le journal PIMSync et lecture du contact répliqué. Le prototype permet maintenant de consulter les nom, téléphones et e-mails du journal ; aucune fiche Android n’est modifiée.
-3. **Implémenté, à valider sur les téléphones** : compte Android PIMSync, synchroniseur bidirectionnel limité aux fiches du compte PIMSync et aux objets `pimsync-test-*`, et création d’une fiche fictive. Vérifier que Contacts propose PIMSync comme destination et que les créations, modifications et suppressions de test se répliquent entre appareils.
-4. Étudier ensuite les événements iCalendar et le cas particulier des tâches, qui dépend du fournisseur installé.
+2. **Validé sur deux appareils** : export vCard vers le journal PIMSync et lecture du contact répliqué.
+3. **Validé sur deux appareils (APK 0.1.32)** : compte Android PIMSync, synchroniseur bidirectionnel limité aux fiches du compte PIMSync et aux objets `pimsync-test-*`, détection d’un conflit de contact, comparaison des versions et résolution par choix d’une version (le contact réapparaît sur les deux téléphones).
+4. **Livré le 16 novembre 2026 (APK 0.1.34), à valider sur les téléphones** : contact visible pendant un conflit, identifiant d’appareil propre à chaque téléphone, fichiers illisibles mis de côté, tests du codec vCard, bouton « Synchroniser maintenant », synchronisation périodique et notification de conflit.
+5. **Prochaines étapes** : fixer la signature de l’APK pour pouvoir mettre à jour sans désinstaller, corriger les adresses et les photos, réduire les lectures SAF, puis étudier les événements iCalendar et le cas particulier des tâches, qui dépend du fournisseur installé.
 
 L’accès en écriture du synchroniseur est limité aux raw contacts rattachés au compte de type PIMSync. Il demande les autorisations Android de lecture et d’écriture avant l’activation. Les opérations de test utilisent des identifiants `pimsync-test-*` et des données fictives ; l’application n’importe pas les contacts des autres comptes.
 

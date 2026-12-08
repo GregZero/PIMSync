@@ -1,0 +1,73 @@
+# Suivi du développement PIMSync
+
+**Dernière mise à jour : 8 décembre 2026**
+
+Ce document est la référence de l’avancement. Il est mis à jour à chaque livraison, avec le [journal des versions](../CHANGELOG.md).
+
+## Résumé
+
+PIMSync synchronise des contacts entre téléphones Android sans serveur : chaque téléphone écrit des opérations immuables dans son propre dossier, Syncthing-Fork réplique le dossier, et un synchroniseur relie le journal au compte Android **PIMSync**. Le périmètre actuel est limité aux objets `pimsync-test-*`. La détection et la résolution des conflits de contacts fonctionnent ; la livraison du 16 novembre (APK 0.1.34) ajoute la fiabilité, la synchronisation régulière et les notifications ; elle reste à valider sur les téléphones.
+
+## Validé sur deux téléphones
+
+- Export d’un contact vCard vers le journal et lecture du contact répliqué.
+- Compte PIMSync : création et modification de fiches de test, répliquées entre les appareils. La suppression n’a pas encore été validée de bout en bout.
+- Détection d’un conflit de contact (même contact modifié sur les deux téléphones), affichage des deux versions avec leurs différences, résolution : le contact réapparaît sur les deux téléphones (APK 0.1.32).
+
+## Livré le 16 novembre 2026 (APK 0.1.34), à valider
+
+| Fonction | À vérifier sur les téléphones |
+|---|---|
+| Contact visible pendant un conflit | Après désinstallation/réinstallation avec un conflit ouvert, le contact reste présent après la première synchro. |
+| Identifiant d’appareil `tel-xxxxxx` | Identifiant différent sur chaque téléphone après une installation neuve ; un identifiant enregistré est conservé. |
+| Fichiers illisibles mis de côté | Message dans le résultat du sync ; la synchronisation continue. |
+| Codec vCard corrigé | Un contact avec plusieurs types de téléphone et un libellé personnalisé garde ses types et libellés d’un téléphone à l’autre. |
+| Bouton « Synchroniser maintenant » | La synchro démarre et le résultat s’actualise. |
+| Synchronisation périodique (~15 min) | Une version déposée par Syncthing est prise en compte sans action, avec un délai pouvant dépasser 15 minutes. |
+| Notification de conflit | Une notification à la détection ; aucune répétition au sync suivant ; elle disparaît après résolution ; un appui ouvre la liste. |
+
+## Journal des essais et constats
+
+- **9 novembre 2026** — Un même contact modifié sur deux téléphones : chaque téléphone garde sa version, sans alerte. Comportement attendu à l’époque : le synchroniseur ignorait l’état de conflit.
+- **11 novembre 2026** — APK 0.1.32 : écran de conflit conforme (deux versions, deux champs différents) et avertissement dans le résultat du sync. Après désinstallation puis réinstallation sur les deux téléphones, le contact en conflit avait disparu de Contacts : la désinstallation supprime le compte et ses fiches, et le synchroniseur ne recréait pas les fiches en conflit. Après résolution, le contact est réapparu sur les deux téléphones.
+- **12 novembre 2026** — La mise à jour de l’APK par-dessus l’ancienne version échoue de façon répétée, ce qui oblige à désinstaller. Cause probable : signature différente d’une compilation à l’autre (non confirmée). Aucune notification de conflit n’existait encore. Aucune synchronisation n’est déclenchée à l’arrivée d’un fichier Syncthing : seuls les boutons, un choix de résolution ou une modification dans Contacts la lancent (corrigé par la synchronisation périodique, à valider).
+- **12 novembre 2026** — La version 0.1.33 a été compilée sans que le lot 1 soit sur GitHub (renommage de la branche en `feature/claude-dev`) : le numéro augmente à chaque exécution, il ne prouve pas la présence d’une fonction.
+- **16 novembre 2026** — Lots 1 et 2 envoyés sur `feature/claude-dev` (commit `a7545da`) ; compilation 34 réussie, APK 0.1.34. Aucun résultat d’essai sur téléphone n’a été communiqué à ce jour.
+- **8 décembre 2026** — Mise à jour de la documentation de suivi (README, CHANGELOG, ce document, étude d’architecture).
+
+## Décisions
+
+- Architecture hybride : application autonome, moteur indépendant, adaptateurs Android séparés (voir [l’étude](etude-davx5-architecture.md)).
+- Résolution d’un conflit : une nouvelle opération écrite par `upsert` ou `delete`, qui joint tout l’historique ; l’état d’un conflit est recalculé depuis le journal, sans second stockage.
+- Identifiant d’appareil : `tel-` + six derniers caractères de l’identifiant Android, modifiable (le numéro de série n’est pas lisible par une application ordinaire).
+- Notification : une fois par nouveau conflit, jamais en double.
+- Signature fixe de l’APK : reportée à plus tard.
+- Branche de développement : `feature/claude-dev`.
+
+## Feuille de route
+
+| Priorité | Élément | État |
+|---|---|---|
+| 1 | Valider sur les deux téléphones les lots 1 et 2 (APK 0.1.34) | À faire |
+| 2 | Signature fixe de l’APK (clé conservée dans les secrets du dépôt) pour mettre à jour sans désinstaller | Reporté |
+| 3 | Adresses : corriger le décalage rue / boîte postale / quartier dans le mappage Android | À faire (à vérifier avec une adresse sur deux téléphones) |
+| 4 | Photos des contacts : les prendre en charge dans le codec et ne plus les effacer | À faire |
+| 5 | Lectures SAF : lire le journal une fois par synchronisation et garder un index | À faire |
+| 6 | Verrou entre la synchronisation automatique et les écrans | À faire |
+| 7 | Fusion champ par champ dans l’écran de conflit | À faire |
+| 8 | Lever la limite `pimsync-test-*` pour de vrais contacts | À faire |
+| 9 | Étendre aux événements iCalendar, puis aux tâches | À faire |
+| 10 | Chiffrement au repos des fichiers du journal | À décider |
+| — | CI : le workflow n’exécute que les tests du moteur ; ajouter les tests du codec vCard (`:app:testDebugUnitTest`, sans bloquer l’APK) | À faire |
+
+## Questions ouvertes
+
+- La notification peut-elle suffire sans notification périodique plus fréquente, compte tenu du délai minimal de 15 minutes d’Android ?
+- Faut-il conserver l’identifiant modifiable à la main, ou le figer après la première ouverture ?
+
+## Procédure de livraison
+
+1. Préparer le lot, vérifier les tests du moteur.
+2. Envoyer les fichiers sur `feature/claude-dev` en un seul commit pour ne lancer qu’une compilation.
+3. Vérifier le run GitHub Actions, télécharger l’artefact, installer sur les deux téléphones.
+4. Noter les résultats dans le journal des essais et mettre à jour [CHANGELOG.md](../CHANGELOG.md), y compris le numéro de version testé.
