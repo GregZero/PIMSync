@@ -4,12 +4,16 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Import de contacts vers PIMSync (non publié, à valider)
+## Import de contacts, conflits plus lisibles, démarrage (non publié, à valider)
 
 - Cause : l'appli Contacts (Google, Samsung) ne propose pas les comptes tiers comme destination de « Déplacer » ; le compte PIMSync était pourtant bien inscriptible.
 - Nouveau bouton **Importer ou déplacer des contacts (Google, SIM…) vers PIMSync** : choix du compte source, contacts à cocher (« Tout cocher »), puis **Copier** ou **Déplacer** (l'original n'est supprimé qu'après la copie). Les groupes du compte source ne sont pas repris.
 - PIMSync apparaît dans **Partager** pour les fichiers .vcf (un ou plusieurs contacts, vCard 2.1 ou 3.0, QUOTED-PRINTABLE) : confirmation puis ajout au compte PIMSync.
 - Les fiches importées partent au journal au sync suivant, lancé automatiquement. 4 tests unitaires pour la lecture des .vcf.
+- Conflits : dans « Quelle version conserver ? » et dans la confirmation, chaque version affiche les champs qui diffèrent avec sa valeur (« (vide) » si absente).
+- Accueil : une fois configuré, résumé (appareil, dossier, dernier sync) et réglages repliés sous « Modifier la configuration ». L'identifiant et le dossier restaient déjà enregistrés ; seule une désinstallation les efface.
+- Sync relancé au redémarrage du téléphone et après une mise à jour de l'appli (`BootReceiver`).
+- Bouton « Empêcher Android de mettre PIMSync en veille » (exemption d'optimisation de batterie).
 
 ## Signature fixe et publication de l’APK (8 décembre 2026, à valider)
 

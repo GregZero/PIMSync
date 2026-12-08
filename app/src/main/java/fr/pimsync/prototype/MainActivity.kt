@@ -12,6 +12,9 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import android.view.View
 import android.content.ContentResolver
 import android.provider.ContactsContract
 import android.view.WindowInsets
@@ -41,6 +44,9 @@ class MainActivity : Activity() {
     private lateinit var guideTitle: TextView
     private lateinit var guideInstructions: TextView
     private lateinit var guideExpected: TextView
+    private lateinit var configSummary: TextView
+    private lateinit var setupSection: LinearLayout
+    private lateinit var setupToggle: Button
     private var pendingContactPreview = false
     private var selectedTree: Uri?
         get() = preferences.getString("tree_uri", null)?.let(Uri::parse)
@@ -79,18 +85,32 @@ class MainActivity : Activity() {
         }
 
         content.addView(TextView(this).apply {
-            text = "PIMSync — contacts de test — version ${BuildConfig.VERSION_NAME}\n\nSeuls les contacts du compte PIMSync sont concernés. Les comptes Google, SIM et appareil restent hors périmètre."
+            text = "PIMSync — contacts de test — version ${BuildConfig.VERSION_NAME}\n\nSeuls les contacts du compte PIMSync sont synchronisés. Les comptes Google, SIM et appareil ne sont lus que si tu lances l’import vers PIMSync."
             textSize = 18f
         })
+        configSummary = TextView(this).apply { textSize = 16f }
+        content.addView(configSummary, matchWidth())
+        // Une fois configuré, l'identifiant et le dossier sont enregistrés : on range leurs réglages.
+        setupSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        setupToggle = Button(this).apply {
+            setOnClickListener {
+                setupSection.visibility = if (setupSection.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                refreshConfigSummary()
+            }
+        }
+        content.addView(setupToggle, matchWidth())
+        content.addView(setupSection, matchWidth())
         deviceId = EditText(this).apply {
             hint = "Identifiant de cet appareil (ex. tel-3f9a2c)"
             setText(DeviceIdentity.current(this@MainActivity, preferences))
             setSingleLine(true)
         }
-        content.addView(deviceId, matchWidth())
-        addButton(content, "Enregistrer l’identifiant") { saveDeviceId() }
-        addButton(content, "Choisir le dossier PIMSync existant") { chooseFolder() }
-        addButton(content, "Activer le compte PIMSync et synchroniser") { enablePimSyncAccount() }
+        setupSection.addView(deviceId, matchWidth())
+        addButton(setupSection, "Enregistrer l’identifiant") { saveDeviceId() }
+        addButton(setupSection, "Choisir le dossier PIMSync existant") { chooseFolder() }
+        addButton(setupSection, "Activer le compte PIMSync et synchroniser") { enablePimSyncAccount() }
+        setupSection.visibility = if (isConfigured()) View.GONE else View.VISIBLE
+        addButton(content, "Empêcher Android de mettre PIMSync en veille") { requestNoBatteryRestriction() }
         addButton(content, "Synchroniser maintenant") { syncNow() }
         addButton(content, "Créer un contact fictif dans le journal partagé") { createPimSyncTestContact() }
         addButton(content, "Afficher le résultat du dernier sync") { showContactsSyncResult() }
@@ -432,6 +452,7 @@ class MainActivity : Activity() {
                 putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
                 putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
             })
+            setupSection.visibility = View.GONE
             status.text = "Compte PIMSync activé sur $id. Demande de synchronisation envoyée ; consulte le résultat du dernier sync après quelques secondes."
         } catch (e: Exception) {
             status.text = "Activation du compte Contacts PIMSync impossible : ${e.message ?: e.javaClass.simpleName}"
@@ -851,6 +872,46 @@ class MainActivity : Activity() {
         val id = DeviceIdentity.current(this, preferences)
         val folder = selectedTree?.lastPathSegment ?: "aucun"
         status.text = listOfNotNull(prefix, "Appareil : $id", "Dossier SAF : $folder").joinToString("\n")
+        refreshConfigSummary()
+    }
+
+    private fun isConfigured(): Boolean =
+        selectedTree != null && preferences.getBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, false)
+
+    private fun refreshConfigSummary() {
+        if (!::configSummary.isInitialized) return
+        val open = setupSection.visibility == View.VISIBLE
+        setupToggle.text = if (open) "Masquer la configuration" else "Modifier la configuration"
+        configSummary.text = if (!isConfigured()) {
+            "Configuration à faire : enregistre l’identifiant, choisis le dossier PIMSync puis active le compte. Ce n’est à faire qu’une fois."
+        } else {
+            val lastTime = preferences.getLong(PimSyncAccount.PREFERENCE_LAST_CONTACTS_SYNC_TIME, 0L)
+            val lastSync = if (lastTime == 0L) "jamais" else
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastTime))
+            val result = preferences.getString(PimSyncAccount.PREFERENCE_LAST_CONTACTS_SYNC_RESULT, null)
+                ?.substringBefore(" —")?.let { " ($it)" }.orEmpty()
+            "Configuré — appareil ${DeviceIdentity.current(this, preferences)}, dossier ${selectedTree?.lastPathSegment ?: "?"}.\n" +
+                "Dernier sync : $lastSync$result. La synchro continue seule, même après un redémarrage."
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshConfigSummary()
+    }
+
+    private fun requestNoBatteryRestriction() {
+        if (Build.VERSION.SDK_INT < 23) return
+        val power = getSystemService(PowerManager::class.java)
+        if (power?.isIgnoringBatteryOptimizations(packageName) == true) {
+            status.text = "PIMSync est déjà exempté de l’optimisation de batterie. Sur Samsung, vérifie aussi qu’il n’est pas dans « Applis en veille »."
+            return
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
     }
 
     companion object {
