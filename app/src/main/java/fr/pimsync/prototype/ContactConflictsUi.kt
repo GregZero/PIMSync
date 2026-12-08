@@ -73,7 +73,8 @@ class ContactConflictsUi(private val activity: Activity) {
 
     private fun showChoice(conflict: Conflict) {
         val options = conflict.versions.map {
-            if (it.kind == OperationKind.DELETE) "Supprimer le contact (${label(it)})" else "Garder la version de ${label(it)}"
+            if (it.kind == OperationKind.DELETE) "Supprimer le contact (${label(it)})"
+            else "Garder la version de ${label(it)}" + differences(conflict, it).joinToString("") { line -> "\n   $line" }
         }
         AlertDialog.Builder(activity)
             .setTitle("Quelle version conserver ?")
@@ -88,8 +89,10 @@ class ContactConflictsUi(private val activity: Activity) {
             "Le contact sera supprimé sur tous les téléphones après synchronisation. " +
                 "Les anciennes versions restent dans le journal PIMSync."
         } else {
+            val details = differences(conflict, chosen)
             "La version de ${label(chosen)} deviendra la fiche commune. L’autre version sera remplacée sur les " +
-                "téléphones après synchronisation, mais elle reste dans le journal PIMSync."
+                "téléphones après synchronisation, mais elle reste dans le journal PIMSync." +
+                if (details.isEmpty()) "" else "\n\nValeurs retenues :\n" + details.joinToString("\n") { "• $it" }
         }
         AlertDialog.Builder(activity)
             .setTitle(if (deleting) "Supprimer ce contact ?" else "Confirmer ce choix ?")
@@ -152,6 +155,14 @@ class ContactConflictsUi(private val activity: Activity) {
                 if (value.isNotBlank()) appendLine("= ${row.field} : $value")
             }
         }
+    }
+
+    /** Champs qui diffèrent entre les versions, avec leur valeur dans [operation] (vide : « (vide) »). */
+    private fun differences(conflict: Conflict, operation: Operation): List<String> {
+        val fields = fieldsOf(operation) ?: return emptyList()
+        return ConflictComparison.compare(conflict.versions.map { ComparableVersion(it.operationId, fieldsOf(it)) })
+            .filter { it.differs }
+            .map { row -> "${row.field} : ${fields[row.field].orEmpty().ifBlank { "(vide)" }}" }
     }
 
     private fun fieldsOf(operation: Operation): Map<String, String>? {

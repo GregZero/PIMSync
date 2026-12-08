@@ -192,26 +192,43 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
         }
     }
 
+    /**
+     * Ajoute une fiche au compte PIMSync comme si l'utilisateur l'avait créée dans Contacts :
+     * elle reste « sale » et le prochain sync l'inscrit au journal (import d'un autre compte ou d'un .vcf).
+     */
+    fun insertLocalContact(card: PimContactCard) {
+        replaceRawContact(PimSyncAccount.account(), null, null, card, null)
+    }
+
+    /** Lit une fiche de n'importe quel compte (Google, SIM, téléphone…) pour l'importer dans PIMSync. */
+    fun readCardForImport(rawContactId: Long): PimContactCard = readCard(rawContactId)
+
+    /** [objectId] et [version] nuls : nouvelle fiche locale, que le prochain sync enverra au journal. */
     private fun replaceRawContact(
         account: Account,
         rawContactId: Long?,
-        objectId: String,
+        objectId: String?,
         card: PimContactCard,
-        version: VersionVector
+        version: VersionVector?
     ) {
         val operations = arrayListOf<ContentProviderOperation>()
         val rawUri = syncAdapterUri(ContactsContract.RawContacts.CONTENT_URI)
         val dataUri = syncAdapterUri(ContactsContract.Data.CONTENT_URI)
         val rawIndex = if (rawContactId == null) {
-            operations += ContentProviderOperation.newInsert(rawUri)
+            val insert = ContentProviderOperation.newInsert(rawUri)
                 .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, account.name)
                 .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, account.type)
-                .withValue(ContactsContract.RawContacts.SOURCE_ID, objectId)
-                .withValue(ContactsContract.RawContacts.SYNC1, encodeVersion(version))
-                .withValue(ContactsContract.RawContacts.DIRTY, 0)
-                .build()
+            operations += if (objectId != null && version != null) {
+                insert.withValue(ContactsContract.RawContacts.SOURCE_ID, objectId)
+                    .withValue(ContactsContract.RawContacts.SYNC1, encodeVersion(version))
+                    .withValue(ContactsContract.RawContacts.DIRTY, 0)
+                    .build()
+            } else {
+                insert.withValue(ContactsContract.RawContacts.DIRTY, 1).build()
+            }
             0
         } else {
+            checkNotNull(objectId); checkNotNull(version)
             operations += ContentProviderOperation.newDelete(dataUri)
                 .withSelection("${ContactsContract.Data.RAW_CONTACT_ID} = ?", arrayOf(rawContactId.toString()))
                 .build()
