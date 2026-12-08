@@ -34,7 +34,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - **12 novembre 2026** — La version 0.1.33 a été compilée sans que le lot 1 soit sur GitHub (renommage de la branche en `feature/claude-dev`) : le numéro augmente à chaque exécution, il ne prouve pas la présence d’une fonction.
 - **16 novembre 2026** — Lots 1 et 2 envoyés sur `feature/claude-dev` (commit `a7545da`) ; compilation 34 réussie, APK 0.1.34. Aucun résultat d’essai sur téléphone n’a été communiqué à ce jour.
 - **8 décembre 2026** — Mise à jour de la documentation de suivi (README, CHANGELOG, ce document, étude d’architecture).
-- **8 décembre 2026** — Cause des désinstallations forcées identifiée : clé debug conservée seulement par le cache GitHub Actions (par branche, expiré après 7 jours). Signature fixe par les secrets du dépôt livrée, à valider.
+- **8 décembre 2026** — Cause des désinstallations forcées identifiée : clé debug conservée seulement par le cache GitHub Actions (par branche, expiré après 7 jours). Signature fixe par les secrets du dépôt livrée (APK 0.1.35, empreinte vérifiée par la CI), à valider. APK renommée `PIMSync-0.1.N.apk` et publiée en pré-version sur la page Releases (0.1.36).
 
 ## Décisions
 
@@ -70,5 +70,5 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 
 1. Préparer le lot, vérifier les tests du moteur.
 2. Envoyer les fichiers sur `feature/claude-dev` en un seul commit pour ne lancer qu’une compilation.
-3. Vérifier le run GitHub Actions, télécharger l’artefact, installer sur les deux téléphones.
+3. Vérifier le run GitHub Actions, télécharger `PIMSync-0.1.N.apk` depuis la page Releases, installer sur les deux téléphones.
 4. Noter les résultats dans le journal des essais et mettre à jour [CHANGELOG.md](../CHANGELOG.md), y compris le numéro de version testé.

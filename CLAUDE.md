@@ -22,7 +22,7 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 
 - Versions : Kotlin 2.0.21, Gradle 8.9, Java 17, AGP 8.7.3, compileSdk 35, minSdk 23.
 - Moteur : `gradle :engine:test`. Codec vCard : `gradle :app:testDebugUnitTest` (la CI ne l'exécute pas encore).
-- L'APK se compile par la CI GitHub (`.github/workflows/android-build.yml`, qui lance `:engine:test :app:assembleDebug`). Ne suppose pas qu'un SDK Android est disponible en local.
+- L'APK se compile par la CI GitHub (`.github/workflows/android-build.yml`, qui lance `:engine:test :app:assembleDebug`). Ne suppose pas qu'un SDK Android est disponible en local. L'APK s'appelle `PIMSync-0.1.N.apk` ; chaque compilation signée de `feature/claude-dev` la publie en pré-version `v0.1.N` sur la page Releases.
 - Version affichée : `0.1.<numéro d'exécution CI>`. Elle augmente à chaque exécution et ne prouve pas la présence d'une fonction.
 
 ## Règles de conception à ne pas casser

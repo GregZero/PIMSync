@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # write : création des pré-versions sur la page Releases.
+  contents: write
 
 jobs:
   build:
@@ -58,10 +59,29 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-256"
           rm -f "$PIMSYNC_KEYSTORE_PATH"
 
+      - name: Nommer l’APK PIMSync-<version>.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk "PIMSync-0.1.${{ github.run_number }}.apk"
+
       - name: Publier l’APK comme artefact téléchargeable
         uses: actions/upload-artifact@v6
         with:
-          name: pimsync-prototype-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: PIMSync-0.1.${{ github.run_number }}
+          path: PIMSync-0.1.${{ github.run_number }}.apk
           if-no-files-found: error
           retention-days: 14
+
+      # Pré-version sur la page Releases, APK téléchargeable directement, seulement pour
+      # la branche de développement et une APK signée avec la clé fixe.
+      - name: Publier la pré-version sur la page Releases
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/claude-dev' && env.PIMSYNC_KEYSTORE_PATH != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="0.1.${{ github.run_number }}"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            gh release upload "v$v" "PIMSync-$v.apk" --clobber
+          else
+            gh release create "v$v" --target "$GITHUB_SHA" --title "PIMSync $v" --prerelease \
+              --notes "Compilation ${{ github.run_number }} de feature/claude-dev (commit ${GITHUB_SHA::7}). Détail des livraisons : CHANGELOG.md." \
+              "PIMSync-$v.apk"
+          fi

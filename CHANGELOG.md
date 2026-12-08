@@ -4,10 +4,13 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Signature fixe de l’APK (8 décembre 2026, à valider)
+## Signature fixe et publication de l’APK (8 décembre 2026, à valider)
+
+APK : **0.1.35** (signature fixe, empreinte SHA-256 `d259b3ba…4921d9` vérifiée par la CI), puis **0.1.36** (nom et publication).
 
 - Cause des désinstallations forcées : la clé debug n’était conservée que par un cache GitHub Actions, propre à chaque branche et effacé après 7 jours sans usage. Une nouvelle clé était donc régulièrement générée et Android refusait la mise à jour.
 - Correction : clé fixe stockée dans les secrets du dépôt (`PIMSYNC_KEYSTORE_BASE64`, `PIMSYNC_KEYSTORE_PASSWORD`), décodée par le workflow et utilisée par `app/build.gradle.kts`. Le workflow affiche l’empreinte SHA-256 du certificat de l’APK. Sans les secrets, l’APK est signée avec une clé temporaire et un avertissement apparaît.
+- APK nommée `PIMSync-0.1.N.apk` (artefact `PIMSync-0.1.N`) ; chaque compilation de `feature/claude-dev` signée avec la clé fixe crée une pré-version `v0.1.N` sur la page Releases, APK téléchargeable sans zip.
 - Une dernière désinstallation est nécessaire pour passer à la nouvelle clé ; les APK suivantes doivent s’installer par-dessus.
 
 ## Livraison du 16 novembre 2026 — lots 1 et 2 (commit `a7545da`, à valider)
