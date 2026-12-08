@@ -20,6 +20,23 @@ android {
         jvmTarget = "17"
     }
 
+    // Signature fixe : la CI décode la clé stockée dans les secrets du dépôt et transmet
+    // son chemin et son mot de passe. Toutes les APK publiées sont alors signées pareil,
+    // ce qui permet de les installer par-dessus la précédente. Sans ces variables
+    // (compilation locale, pull request d'un fork), la clé debug habituelle est utilisée.
+    signingConfigs {
+        getByName("debug") {
+            val keystorePath = System.getenv("PIMSYNC_KEYSTORE_PATH")
+            val keystorePassword = System.getenv("PIMSYNC_KEYSTORE_PASSWORD")
+            if (!keystorePath.isNullOrBlank() && !keystorePassword.isNullOrBlank() && file(keystorePath).exists()) {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = "pimsync"
+                keyPassword = keystorePassword
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "fr.pimsync.prototype"
         minSdk = 23

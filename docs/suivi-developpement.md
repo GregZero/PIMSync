@@ -34,6 +34,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - **12 novembre 2026** — La version 0.1.33 a été compilée sans que le lot 1 soit sur GitHub (renommage de la branche en `feature/claude-dev`) : le numéro augmente à chaque exécution, il ne prouve pas la présence d’une fonction.
 - **16 novembre 2026** — Lots 1 et 2 envoyés sur `feature/claude-dev` (commit `a7545da`) ; compilation 34 réussie, APK 0.1.34. Aucun résultat d’essai sur téléphone n’a été communiqué à ce jour.
 - **8 décembre 2026** — Mise à jour de la documentation de suivi (README, CHANGELOG, ce document, étude d’architecture).
+- **8 décembre 2026** — Cause des désinstallations forcées identifiée : clé debug conservée seulement par le cache GitHub Actions (par branche, expiré après 7 jours). Signature fixe par les secrets du dépôt livrée, à valider.
 
 ## Décisions
 
@@ -41,7 +42,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - Résolution d’un conflit : une nouvelle opération écrite par `upsert` ou `delete`, qui joint tout l’historique ; l’état d’un conflit est recalculé depuis le journal, sans second stockage.
 - Identifiant d’appareil : `tel-` + six derniers caractères de l’identifiant Android, modifiable (le numéro de série n’est pas lisible par une application ordinaire).
 - Notification : une fois par nouveau conflit, jamais en double.
-- Signature fixe de l’APK : reportée à plus tard.
+- Signature fixe de l’APK : clé conservée dans les secrets GitHub du dépôt (8 décembre 2026), jamais dans le code. L’ancien cache de la clé debug était propre à chaque branche et expirait après 7 jours sans usage.
 - Branche de développement : `feature/claude-dev`.
 
 ## Feuille de route
@@ -49,7 +50,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 | Priorité | Élément | État |
 |---|---|---|
 | 1 | Valider sur les deux téléphones les lots 1 et 2 (APK 0.1.34) | À faire |
-| 2 | Signature fixe de l’APK (clé conservée dans les secrets du dépôt) pour mettre à jour sans désinstaller | Reporté |
+| 2 | Signature fixe de l’APK (clé conservée dans les secrets du dépôt) pour mettre à jour sans désinstaller | Livré le 8 décembre, à valider (deux APK successives installées par-dessus) |
 | 3 | Adresses : corriger le décalage rue / boîte postale / quartier dans le mappage Android | À faire (à vérifier avec une adresse sur deux téléphones) |
 | 4 | Photos des contacts : les prendre en charge dans le codec et ne plus les effacer | À faire |
 | 5 | Lectures SAF : lire le journal une fois par synchronisation et garder un index | À faire |

@@ -32,14 +32,31 @@ jobs:
         with:
           packages: 'platforms;android-35 build-tools;35.0.0'
 
-      - name: Conserver la clé de signature debug entre les compilations
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: pimsync-debug-signing-${{ runner.os }}-v1
+      # Clé de signature fixe, conservée dans les secrets du dépôt (jamais dans le code).
+      # Sans elle, chaque compilation peut produire une clé différente et Android refuse
+      # alors la mise à jour par-dessus l’APK précédente.
+      - name: Préparer la clé de signature fixe
+        env:
+          PIMSYNC_KEYSTORE_BASE64: ${{ secrets.PIMSYNC_KEYSTORE_BASE64 }}
+          PIMSYNC_KEYSTORE_PASSWORD: ${{ secrets.PIMSYNC_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$PIMSYNC_KEYSTORE_BASE64" ] && [ -n "$PIMSYNC_KEYSTORE_PASSWORD" ]; then
+            echo "$PIMSYNC_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pimsync-signature.p12"
+            echo "PIMSYNC_KEYSTORE_PATH=$RUNNER_TEMP/pimsync-signature.p12" >> "$GITHUB_ENV"
+            echo "PIMSYNC_KEYSTORE_PASSWORD=$PIMSYNC_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "Clé de signature fixe utilisée."
+          else
+            echo "::warning::Secrets PIMSYNC_KEYSTORE_BASE64 / PIMSYNC_KEYSTORE_PASSWORD absents : APK signée avec une clé debug temporaire, la mise à jour par-dessus échouera."
+          fi
 
       - name: Tester le moteur et compiler l’APK
         run: gradle --no-daemon :engine:test :app:assembleDebug
+
+      - name: Vérifier la signature de l’APK
+        if: env.PIMSYNC_KEYSTORE_PATH != ''
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs app/build/outputs/apk/debug/app-debug.apk | grep -i "SHA-256"
+          rm -f "$PIMSYNC_KEYSTORE_PATH"
 
       - name: Publier l’APK comme artefact téléchargeable
         uses: actions/upload-artifact@v6

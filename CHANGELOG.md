@@ -4,6 +4,12 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
+## Signature fixe de l’APK (8 décembre 2026, à valider)
+
+- Cause des désinstallations forcées : la clé debug n’était conservée que par un cache GitHub Actions, propre à chaque branche et effacé après 7 jours sans usage. Une nouvelle clé était donc régulièrement générée et Android refusait la mise à jour.
+- Correction : clé fixe stockée dans les secrets du dépôt (`PIMSYNC_KEYSTORE_BASE64`, `PIMSYNC_KEYSTORE_PASSWORD`), décodée par le workflow et utilisée par `app/build.gradle.kts`. Le workflow affiche l’empreinte SHA-256 du certificat de l’APK. Sans les secrets, l’APK est signée avec une clé temporaire et un avertissement apparaît.
+- Une dernière désinstallation est nécessaire pour passer à la nouvelle clé ; les APK suivantes doivent s’installer par-dessus.
+
 ## Livraison du 16 novembre 2026 — lots 1 et 2 (commit `a7545da`, à valider)
 
 APK : **0.1.34** (compilation GitHub Actions réussie). Les résultats d’essais sur les téléphones n’ont pas encore été consignés.

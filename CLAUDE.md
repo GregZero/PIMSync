@@ -38,7 +38,7 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 
 ## Pièges connus
 
-- Désinstaller l'application supprime le compte PIMSync et ses fiches locales (la synchro les recrée depuis le journal). La mise à jour par-dessus échoue tant que la signature n'est pas fixée.
+- Désinstaller l'application supprime le compte PIMSync et ses fiches locales (la synchro les recrée depuis le journal). La signature est fixée par les secrets `PIMSYNC_KEYSTORE_BASE64` et `PIMSYNC_KEYSTORE_PASSWORD` (alias `pimsync`) ; sans eux, l'APK de la CI a une clé temporaire et ne s'installe pas par-dessus.
 - Aucun événement n'arrive quand Syncthing dépose un fichier : la synchro vient des boutons, d'une modification dans Contacts ou de la synchro périodique (~15 min, Android peut retarder).
 - Adresses : le mappage rue / boîte postale / quartier est suspect, à vérifier sur deux téléphones.
 - Photos : non gérées par le codec, effacées à chaque mise à jour reçue.
