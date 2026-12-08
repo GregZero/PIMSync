@@ -1,0 +1,53 @@
+# PIMSync — consignes pour Claude Code
+
+Application Android (prototype) qui synchronise des contacts entre téléphones **sans serveur** : chaque téléphone écrit des opérations immuables dans son propre dossier, Syncthing-Fork réplique le dossier, un synchroniseur relie le journal au compte Android « PIMSync ». L'application ne contient pas Syncthing et ne le pilote pas.
+
+L'utilisateur parle français : réponses, textes de l'interface, messages de commit et documentation en français.
+
+## Lire en premier
+
+1. `docs/suivi-developpement.md` : état, essais, décisions, feuille de route (référence de l'avancement).
+2. `CHANGELOG.md` : journal des livraisons.
+3. `docs/etude-davx5-architecture.md` : choix d'architecture (hybride, pas de fork DAVx⁵).
+
+Ne lis pas tout le dépôt par défaut : va au fichier utile.
+
+## Structure
+
+- `engine/` : Kotlin pur, sans Android, tests JUnit 5 (`fr.pimsync.engine`). Opérations, vecteurs de version, conflits, politiques (mise à l'écart de fichiers, alertes, choix de la version affichée).
+- `app/` : application Android (`fr.pimsync.prototype`). `MainActivity`, `PimSyncContactsSyncAdapter` (synchro Contacts), `SafOperationStore` (journal via SAF), `VCardCodec`, `ContactConflictsUi`, `ConflictNotifier`, `PimSyncSchedule`, `DeviceIdentity`. Tests unitaires JUnit 4 dans `app/src/test`.
+- Journal : `PIMSync/devices/<identifiant>/operations/*.json` dans le dossier SAF partagé.
+
+## Compilation et tests
+
+- Versions : Kotlin 2.0.21, Gradle 8.9, Java 17, AGP 8.7.3, compileSdk 35, minSdk 23.
+- Moteur : `gradle :engine:test`. Codec vCard : `gradle :app:testDebugUnitTest` (la CI ne l'exécute pas encore).
+- L'APK se compile par la CI GitHub (`.github/workflows/android-build.yml`, qui lance `:engine:test :app:assembleDebug`). Ne suppose pas qu'un SDK Android est disponible en local.
+- Version affichée : `0.1.<numéro d'exécution CI>`. Elle augmente à chaque exécution et ne prouve pas la présence d'une fonction.
+
+## Règles de conception à ne pas casser
+
+- L'horloge murale des téléphones ne décide jamais du gagnant : les conflits reposent sur les vecteurs de version. `createdAtMillis` est informatif.
+- L'état de conflit est recalculé depuis le journal (`inspectAll`) : pas de second stockage.
+- On résout un conflit en écrivant une nouvelle opération (`engine.upsert` ou `engine.delete`) qui joint tout l'historique. `upsertFromBase` ne résout pas un conflit.
+- Le journal est append-only : ne jamais supprimer ni modifier une opération existante.
+- Chaque téléphone n'écrit que dans son propre dossier. Deux appareils ne doivent jamais partager le même identifiant ; un identifiant déjà enregistré n'est jamais changé.
+- Un fichier incomplet ou d'un schéma plus récent bloque l'écriture ; un fichier complet mais inutilisable depuis plus de 10 minutes est mis de côté.
+- Périmètre actuel : seuls les objets `pimsync-test-*` et le compte PIMSync. Ne jamais lire ni modifier les contacts Google, SIM ou appareil. Données de test fictives (`example.invalid`).
+- Aucun secret ni clé dans le dépôt.
+
+## Pièges connus
+
+- Désinstaller l'application supprime le compte PIMSync et ses fiches locales (la synchro les recrée depuis le journal). La mise à jour par-dessus échoue tant que la signature n'est pas fixée.
+- Aucun événement n'arrive quand Syncthing dépose un fichier : la synchro vient des boutons, d'une modification dans Contacts ou de la synchro périodique (~15 min, Android peut retarder).
+- Adresses : le mappage rue / boîte postale / quartier est suspect, à vérifier sur deux téléphones.
+- Photos : non gérées par le codec, effacées à chaque mise à jour reçue.
+
+## Méthode de travail
+
+- Branche de développement : `feature/claude-dev`. Ne pas toucher à `main` sans demande. Une demande de fusion se fait par *pull request*.
+- Un seul commit par lot pour ne lancer qu'une compilation ; `[skip ci]` dans le message pour les commits de documentation seule.
+- À chaque livraison : mettre à jour `CHANGELOG.md` (version d'APK testée) et `docs/suivi-developpement.md` (journal des essais, feuille de route). Ne marquer « validé » que ce que l'utilisateur a essayé sur ses téléphones.
+- Ajouter des tests pour toute logique du moteur ou du codec.
+- L'utilisateur veut économiser ses crédits : demande avant toute action coûteuse (grande exploration, nombreuses compilations), lis des extraits plutôt que des fichiers entiers.
+- Si tu n'as pas pu compiler ou tester quelque chose, dis-le explicitement.
