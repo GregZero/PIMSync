@@ -97,6 +97,7 @@ class MainActivity : Activity() {
         addButton(content, "Résoudre les conflits de contacts") { ContactConflictsUi(this).show() }
         addButton(content, "Vérifier si Android autorise l’écriture dans PIMSync") { diagnoseWritableAccount() }
         addButton(content, "Créer un contact dans Contacts en l’enregistrant sur PIMSync") { openPimSyncContactEditor() }
+        addButton(content, "Importer ou déplacer des contacts (Google, SIM…) vers PIMSync") { ContactImportUi(this).show() }
         content.addView(TextView(this).apply {
             text = "Le bouton de création ouvre Contacts avec le compte PIMSync présélectionné. Après l’enregistrement, reviens ici et touche « Synchroniser maintenant », puis vérifie l’arrivée sur l’autre téléphone."
             textSize = 16f

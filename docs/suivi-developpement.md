@@ -51,6 +51,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 |---|---|---|
 | 1 | Valider sur les deux téléphones les lots 1 et 2 (APK 0.1.34) | À faire |
 | 2 | Signature fixe de l’APK (clé conservée dans les secrets du dépôt) pour mettre à jour sans désinstaller | Livré le 8 décembre, à valider (deux APK successives installées par-dessus) |
+| 2 bis | Importer ou déplacer des contacts Google, SIM ou .vcf vers PIMSync (l’appli Contacts ne le permet pas vers un compte tiers) | Codé le 8 décembre sur `claude/project-thread-83b2rg`, pas encore publié |
 | 3 | Adresses : corriger le décalage rue / boîte postale / quartier dans le mappage Android | À faire (à vérifier avec une adresse sur deux téléphones) |
 | 4 | Photos des contacts : les prendre en charge dans le codec et ne plus les effacer | À faire |
 | 5 | Lectures SAF : lire le journal une fois par synchronisation et garder un index | À faire |
