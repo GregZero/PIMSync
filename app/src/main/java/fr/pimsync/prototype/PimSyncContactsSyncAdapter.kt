@@ -55,7 +55,7 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
             val conflictCount = inspections.count { it.state is ObjectState.Conflict }
             val contactCount = countAccountContacts(account)
             val conflictNotice = if (conflictCount > 0) {
-                " ATTENTION : $conflictCount conflit(s) de contact à résoudre (bouton « Résoudre les conflits de contacts »)."
+                " ATTENTION : $conflictCount conflit(s) de contact à résoudre (bandeau « conflits à régler » de l’accueil)."
             } else {
                 ""
             }
@@ -70,12 +70,20 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
             } else {
                 ""
             }
+            context.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE).edit()
+                .putInt(PimSyncAccount.PREFERENCE_CONTACT_COUNT, contactCount)
+                .putInt(PimSyncAccount.PREFERENCE_CONFLICT_COUNT, conflictCount)
+                .putBoolean(PimSyncAccount.PREFERENCE_LAST_SYNC_OK, true)
+                .apply()
+            ContactExport.runIfDue(context)
             saveSyncResult(
                 "Réussite — journal : $journalCount contact(s) actif(s) de test ; Contacts Android : " +
                     "$contactCount fiche(s) dans le compte PIMSync.$conflictNotice$quarantineNotice"
             )
         } catch (error: Exception) {
             Log.e(TAG, "Synchronisation du compte Contacts PIMSync impossible", error)
+            context.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE).edit()
+                .putBoolean(PimSyncAccount.PREFERENCE_LAST_SYNC_OK, false).apply()
             saveSyncResult("Échec — ${error.message ?: error.javaClass.simpleName}")
             syncResult.stats.numIoExceptions++
         }

@@ -15,7 +15,7 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 ## Structure
 
 - `engine/` : Kotlin pur, sans Android, tests JUnit 5 (`fr.pimsync.engine`). Opérations, vecteurs de version, conflits, politiques (mise à l'écart de fichiers, alertes, choix de la version affichée).
-- `app/` : application Android (`fr.pimsync.prototype`). `MainActivity`, `PimSyncContactsSyncAdapter` (synchro Contacts), `SafOperationStore` (journal via SAF), `VCardCodec`, `VCardFileImport` (lecture des .vcf 2.1/3.0 reçus), `ContactImportUi` et `VCardImportActivity` (import vers PIMSync), `ContactConflictsUi`, `ConflictNotifier`, `PimSyncSchedule`, `DeviceIdentity`. Tests unitaires JUnit 4 dans `app/src/test`.
+- `app/` : application Android (`fr.pimsync.prototype`). `MainActivity`, `PimSyncContactsSyncAdapter` (synchro Contacts), `SafOperationStore` (journal via SAF), `VCardCodec`, `VCardFileImport` (lecture des .vcf 2.1/3.0 reçus), `ContactImportUi`, `ContactMoveActivity` et `VCardImportActivity` (import vers PIMSync), `ContactExport` (export .vcf), `UiKit` (éléments d’interface), `ContactConflictsUi`, `ConflictNotifier`, `PimSyncSchedule`, `DeviceIdentity`. Tests unitaires JUnit 4 dans `app/src/test`.
 - Journal : `PIMSync/devices/<identifiant>/operations/*.json` dans le dossier SAF partagé.
 
 ## Compilation et tests
@@ -33,7 +33,7 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 - Le journal est append-only : ne jamais supprimer ni modifier une opération existante.
 - Chaque téléphone n'écrit que dans son propre dossier. Deux appareils ne doivent jamais partager le même identifiant ; un identifiant déjà enregistré n'est jamais changé.
 - Un fichier incomplet ou d'un schéma plus récent bloque l'écriture ; un fichier complet mais inutilisable depuis plus de 10 minutes est mis de côté.
-- Périmètre actuel : seuls les objets `pimsync-test-*` et le compte PIMSync. Ne jamais lire ni modifier les contacts Google, SIM ou appareil, sauf par l'import que l'utilisateur lance lui-même (`ContactImportUi`, décidé le 8 décembre 2026) : il lit les contacts qu'il coche et ne supprime l'original que s'il choisit « Déplacer », après la copie. Données de test fictives (`example.invalid`).
+- Périmètre actuel : seuls les objets `pimsync-test-*` et le compte PIMSync. Ne jamais lire ni modifier les contacts Google, SIM ou appareil, sauf par l'import que l'utilisateur lance lui-même (`ContactImportUi`, décidé le 8 décembre 2026) : il lit les contacts qu'il coche et ne supprime l'original que s'il choisit « Déplacer », après la copie. Exception aussi : l'export .vcf (`ContactExport`), en lecture seule, couvre tous les comptes si le réglage « Contenu » le demande (décidé le 11 décembre 2026). Données de test fictives (`example.invalid`).
 - Aucun secret ni clé dans le dépôt.
 
 ## Pièges connus

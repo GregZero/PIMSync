@@ -18,7 +18,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+        <activity
+            android:name=".ContactMoveActivity"
+            android:exported="true"
+            android:label="Déplacer vers PIMSync" />
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
@@ -51,8 +58,7 @@
         </activity>
         <service
             android:name=".PimSyncAuthenticatorService"
-            android:exported="true"
-            android:permission="android.permission.BIND_ACCOUNT_AUTHENTICATOR">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.accounts.AccountAuthenticator" />
             </intent-filter>
@@ -65,8 +71,7 @@
         </service>
         <service
             android:name=".PimSyncContactsSyncService"
-            android:exported="true"
-            android:permission="android.permission.BIND_SYNC_ADAPTER">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.content.SyncAdapter" />
             </intent-filter>
