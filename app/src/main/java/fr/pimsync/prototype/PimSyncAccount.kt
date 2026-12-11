@@ -15,6 +15,10 @@ object PimSyncAccount {
     const val PREFERENCE_ACCOUNT_ENABLED = "contacts_account_enabled"
     const val PREFERENCE_LAST_CONTACTS_SYNC_RESULT = "contacts_sync_last_result"
     const val PREFERENCE_LAST_CONTACTS_SYNC_TIME = "contacts_sync_last_time"
+    // Chiffres du dernier sync pour l'accueil : un simple affichage, l'état réel reste dans le journal.
+    const val PREFERENCE_CONTACT_COUNT = "contacts_sync_last_contact_count"
+    const val PREFERENCE_CONFLICT_COUNT = "contacts_sync_last_conflict_count"
+    const val PREFERENCE_LAST_SYNC_OK = "contacts_sync_last_ok"
 
     fun account() = Account(ACCOUNT_NAME, ACCOUNT_TYPE)
 }

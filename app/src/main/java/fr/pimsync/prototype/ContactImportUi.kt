@@ -1,8 +1,6 @@
 package fr.pimsync.prototype
 
 import android.Manifest
-import android.app.Activity
-import android.app.AlertDialog
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
@@ -11,12 +9,13 @@ import android.widget.Toast
 
 /**
  * Copie ou déplace vers le compte PIMSync des contacts d'un autre compte (Google, carte SIM, téléphone…).
+ * L'écran de sélection est [ContactMoveActivity] ; cette classe lit les comptes et fait la copie.
  * L'appli Contacts ne propose pas les comptes tiers comme destination de « Déplacer », d'où cet écran.
  * Les fiches copiées sont créées comme des modifications locales : le sync suivant les inscrit au journal.
  */
-class ContactImportUi(private val activity: Activity) {
-    private data class SourceContact(val rawContactId: Long, val name: String)
-    private data class SourceAccount(val name: String?, val type: String?, val contacts: List<SourceContact>) {
+class ContactImportUi(private val context: Context) {
+    data class SourceContact(val rawContactId: Long, val name: String)
+    data class SourceAccount(val name: String?, val type: String?, val contacts: List<SourceContact>) {
         val label: String
             get() = when {
                 type == null -> "Téléphone"
@@ -24,31 +23,30 @@ class ContactImportUi(private val activity: Activity) {
                 type == "com.google" -> "Google — $name"
                 else -> "${name ?: type} ($type)"
             }
+
+        /** Nom court pour les puces de l'écran « Déplacer ». */
+        val shortLabel: String
+            get() = when {
+                type == null -> "Téléphone"
+                type.contains("sim", ignoreCase = true) -> "SIM"
+                type == "com.google" -> "Google" + (name?.substringBefore('@')?.let { " ($it)" } ?: "")
+                else -> name ?: type
+            }
     }
 
+    /** Ouvre l'écran plein « Déplacer vers PIMSync ». */
     fun show() {
-        if (!ContactImport.ready(activity)) {
+        if (!ContactImport.ready(context)) {
             toast(ContactImport.notReadyMessage)
             return
         }
-        background({ loadAccounts() }) { accounts ->
-            if (accounts.isEmpty()) {
-                toast("Aucun contact trouvé dans les autres comptes.")
-                return@background
-            }
-            AlertDialog.Builder(activity)
-                .setTitle("Importer depuis quel compte ?")
-                .setItems(accounts.map { "${it.label} — ${it.contacts.size} contact(s)" }.toTypedArray()) { _, which ->
-                    chooseContacts(accounts[which])
-                }
-                .setNegativeButton("Annuler", null)
-                .show()
-        }
+        context.startActivity(android.content.Intent(context, ContactMoveActivity::class.java))
     }
 
-    private fun loadAccounts(): List<SourceAccount> {
+    /** Lit les comptes autres que PIMSync et leurs fiches. À appeler hors du fil principal. */
+    fun loadAccounts(): List<SourceAccount> {
         val rows = mutableListOf<Triple<String?, String?, SourceContact>>()
-        activity.contentResolver.query(
+        context.contentResolver.query(
             ContactsContract.RawContacts.CONTENT_URI,
             arrayOf(
                 ContactsContract.RawContacts._ID,
@@ -73,93 +71,44 @@ class ContactImportUi(private val activity: Activity) {
             .sortedBy { it.label.lowercase() }
     }
 
-    private fun chooseContacts(account: SourceAccount) {
-        val checked = BooleanArray(account.contacts.size)
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(account.label)
-            .setMultiChoiceItems(account.contacts.map { it.name }.toTypedArray(), checked) { _, which, isChecked ->
-                checked[which] = isChecked
+    /**
+     * Copie les fiches dans PIMSync ; avec [move], supprime l'original une fois la copie enregistrée.
+     * Bloquant : à appeler hors du fil principal. Renvoie le compte-rendu à afficher.
+     */
+    fun importContacts(selected: List<SourceContact>, move: Boolean): String {
+        val adapter = PimSyncContactsSyncAdapter(context.applicationContext)
+        var copied = 0
+        var removed = 0
+        val failures = mutableListOf<String>()
+        for (contact in selected) {
+            try {
+                adapter.insertLocalContact(adapter.readCardForImport(contact.rawContactId))
+                copied++
+            } catch (error: Exception) {
+                failures += "${contact.name} : ${error.message ?: error.javaClass.simpleName}"
+                continue
             }
-            .setNeutralButton("Tout cocher", null)
-            .setNegativeButton("Annuler", null)
-            .setPositiveButton("Suivant") { _, _ ->
-                val selected = account.contacts.filterIndexed { index, _ -> checked[index] }
-                if (selected.isEmpty()) toast("Aucun contact coché.") else chooseMode(account, selected)
-            }
-            .show()
-        // Le bouton neutre coche tout sans fermer la fenêtre.
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-            val all = !checked.all { it }
-            checked.indices.forEach { index ->
-                checked[index] = all
-                dialog.listView.setItemChecked(index, all)
-            }
-        }
-    }
-
-    private fun chooseMode(account: SourceAccount, selected: List<SourceContact>) {
-        AlertDialog.Builder(activity)
-            .setTitle("${selected.size} contact(s) vers PIMSync")
-            .setMessage(
-                "Copier : les contacts restent aussi dans « ${account.label} ».\n\n" +
-                    "Déplacer : une fois copiés dans PIMSync, ils sont supprimés de « ${account.label} » " +
-                    "(et de ce compte sur ses autres appareils, s'il se synchronise)."
-            )
-            .setNegativeButton("Annuler", null)
-            .setNeutralButton("Copier") { _, _ -> import(selected, move = false) }
-            .setPositiveButton("Déplacer") { _, _ -> import(selected, move = true) }
-            .show()
-    }
-
-    private fun import(selected: List<SourceContact>, move: Boolean) {
-        toast("Import en cours…")
-        background({
-            val adapter = PimSyncContactsSyncAdapter(activity.applicationContext)
-            var copied = 0
-            var removed = 0
-            val failures = mutableListOf<String>()
-            for (contact in selected) {
+            // On ne supprime l'original qu'une fois la copie enregistrée.
+            if (move) {
                 try {
-                    adapter.insertLocalContact(adapter.readCardForImport(contact.rawContactId))
-                    copied++
+                    val uri = ContentUris.withAppendedId(ContactsContract.RawContacts.CONTENT_URI, contact.rawContactId)
+                    if (context.contentResolver.delete(uri, null, null) > 0) removed++
+                    else failures += "${contact.name} : copié, mais l'original n'a pas pu être supprimé."
                 } catch (error: Exception) {
-                    failures += "${contact.name} : ${error.message ?: error.javaClass.simpleName}"
-                    continue
-                }
-                // On ne supprime l'original qu'une fois la copie enregistrée.
-                if (move) {
-                    try {
-                        val uri = ContentUris.withAppendedId(ContactsContract.RawContacts.CONTENT_URI, contact.rawContactId)
-                        if (activity.contentResolver.delete(uri, null, null) > 0) removed++
-                        else failures += "${contact.name} : copié, mais l'original n'a pas pu être supprimé."
-                    } catch (error: Exception) {
-                        failures += "${contact.name} : copié, mais l'original n'a pas pu être supprimé (${error.message})."
-                    }
+                    failures += "${contact.name} : copié, mais l'original n'a pas pu être supprimé (${error.message})."
                 }
             }
-            if (copied > 0) PimSyncSchedule.requestNow()
-            buildString {
-                append("$copied contact(s) copié(s) dans PIMSync.")
-                if (move) append(" $removed original(aux) supprimé(s).")
-                if (copied > 0) append(" Synchronisation lancée : ils partiront vers les autres téléphones.")
-                if (failures.isNotEmpty()) append("\n\nProblèmes :\n" + failures.take(10).joinToString("\n"))
-            }
-        }) { message ->
-            AlertDialog.Builder(activity).setTitle("Import terminé").setMessage(message)
-                .setPositiveButton("Fermer", null).show()
+        }
+        if (copied > 0) PimSyncSchedule.requestNow()
+        return buildString {
+            append("$copied contact(s) copié(s) dans PIMSync.")
+            if (move) append(" $removed original(aux) supprimé(s).")
+            if (copied > 0) append(" Synchronisation lancée : ils partiront vers les autres téléphones.")
+            if (failures.isNotEmpty()) append("\n\nProblèmes :\n" + failures.take(10).joinToString("\n"))
         }
     }
 
-    private fun <T> background(work: () -> T, done: (T) -> Unit) {
-        Thread({
-            val result = runCatching(work)
-            activity.runOnUiThread {
-                result.onSuccess(done).onFailure { toast("Import impossible : ${it.message ?: it.javaClass.simpleName}") }
-            }
-        }, "pimsync-import").start()
-    }
-
-    private fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()
+    private fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 }
 
 /** Conditions communes à l'import depuis un compte et depuis un fichier .vcf. */
@@ -172,4 +121,21 @@ object ContactImport {
             context.checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED &&
             context.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE)
                 .getBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, false)
+
+    /** Sélecteur de fichier .vcf à importer. */
+    fun vcfPickerIntent(): android.content.Intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(android.content.Intent.CATEGORY_OPENABLE)
+        type = "*/*"
+        putExtra(android.content.Intent.EXTRA_MIME_TYPES, arrayOf("text/x-vcard", "text/vcard", "text/directory"))
+    }
+
+    /** Le fichier choisi passe par le même écran de confirmation que le partage depuis Contacts. */
+    fun forwardVcf(context: Context, uri: android.net.Uri) {
+        context.startActivity(android.content.Intent(context, VCardImportActivity::class.java).apply {
+            action = android.content.Intent.ACTION_SEND
+            type = "text/x-vcard"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        })
+    }
 }

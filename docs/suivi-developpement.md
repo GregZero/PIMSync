@@ -43,6 +43,8 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - Identifiant d’appareil : `tel-` + six derniers caractères de l’identifiant Android, modifiable (le numéro de série n’est pas lisible par une application ordinaire).
 - Notification : une fois par nouveau conflit, jamais en double.
 - Signature fixe de l’APK : clé conservée dans les secrets GitHub du dépôt (8 décembre 2026), jamais dans le code. L’ancien cache de la clé debug était propre à chaque branche et expirait après 7 jours sans usage.
+- Écran principal : proposition A choisie le 11 décembre 2026 (accueil en tableau de bord + onglets Journal et Réglages ; outils de test rangés dans Réglages).
+- Export .vcf : tous les comptes par défaut (choix de Greg le 11 décembre 2026), ou PIMSync seul selon le réglage, en lecture seule ; l'export automatique écrit un fichier par appareil, hors du dossier Syncthing, pour que deux téléphones n'écrivent jamais le même fichier.
 - Branche de développement : `feature/claude-dev`.
 
 ## Feuille de route
@@ -53,6 +55,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 | 2 | Signature fixe de l’APK (clé conservée dans les secrets du dépôt) pour mettre à jour sans désinstaller | Livré le 8 décembre, à valider (deux APK successives installées par-dessus) |
 | 2 bis | Importer ou déplacer des contacts Google, SIM ou .vcf vers PIMSync (l’appli Contacts ne le permet pas vers un compte tiers) | Codé le 8 décembre sur `claude/project-thread-83b2rg`, pas encore publié |
 | 2 ter | Conflits : afficher les champs différents au moment du choix ; accueil avec résumé de configuration ; sync au redémarrage ; exemption de veille | Codé le 8 décembre (PR 1), pas encore publié |
+| 2 quater | Nouvel écran principal à onglets (proposition A), écran « Déplacer vers PIMSync », export .vcf manuel et automatique, raccourcis de l'icône | Codé le 11 décembre sur `claude/project-thread-cl99tp` (au-dessus de la PR 1), pas encore publié |
 | 3 | Adresses : corriger le décalage rue / boîte postale / quartier dans le mappage Android | À faire (à vérifier avec une adresse sur deux téléphones) |
 | 4 | Photos des contacts : les prendre en charge dans le codec et ne plus les effacer | À faire |
 | 5 | Lectures SAF : lire le journal une fois par synchronisation et garder un index | À faire |
