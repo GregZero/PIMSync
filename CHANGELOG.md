@@ -13,6 +13,7 @@ Légende : **validée** = essayée sur deux téléphones ; **à valider** = livr
 - Nouvel écran **Déplacer vers PIMSync** (remplace les fenêtres successives) : puces de compte source (Google, SIM, Téléphone, Fichier .vcf), recherche, cases à cocher, « Tout sélectionner », case « Retirer de … après la copie » (cochée par défaut, confirmation avant suppression).
 - **Export .vcf** : tous les contacts dans un seul fichier (vCard 3.0, sans les photos). Réglage « Contenu » : tous les comptes (Google, SIM, téléphone…, par défaut) ou compte PIMSync seul ; une personne présente dans plusieurs comptes n'est exportée qu'une fois (fiche PIMSync, sinon Google, sinon une autre). Manuel (choix du fichier) ou automatique (désactivé, chaque jour, chaque semaine, chaque mois) : après un sync réussi, si la période est écoulée, le fichier `PIMSync-contacts-<appareil>.vcf` est réécrit dans un dossier choisi, à garder hors du dossier Syncthing.
 - Raccourcis par appui long sur l'icône (Android 7.1 et plus) : **Synchroniser** et **Déplacer**.
+- Inclut aussi le correctif « compte PIMSync modifiable dans Contacts » (branche `claude/project-thread-mym35j` : services sans permission `BIND_*`, schéma `contacts.xml` aligné sur DAVx⁵), pour tout tester avec une seule APK.
 - 6 tests unitaires (période d'export, relecture du fichier exporté, une fiche par personne). Compilation vérifiée hors Android Studio et tests de l'app passés en local (20) ; l'APK reste à compiler par la CI.
 
 ## Import de contacts, conflits plus lisibles, démarrage (non publié, à valider)
