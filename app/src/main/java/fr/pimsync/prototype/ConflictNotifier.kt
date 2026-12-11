@@ -43,7 +43,7 @@ object ConflictNotifier {
     private fun post(context: Context, manager: NotificationManager, count: Int) {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Conflits de contacts", NotificationManager.IMPORTANCE_DEFAULT)
+                NotificationChannel(CHANNEL_ID, "Conflits PIMSync", NotificationManager.IMPORTANCE_DEFAULT)
             )
         }
         val open = PendingIntent.getActivity(
@@ -57,15 +57,15 @@ object ConflictNotifier {
         )
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL_ID) else Notification.Builder(context)
         val text = if (count == 1) {
-            "1 contact a été modifié en parallèle. Touchez pour choisir la version à garder."
+            "1 contact ou événement a été modifié en parallèle. Touchez pour choisir la version à garder."
         } else {
-            "$count contacts ont été modifiés en parallèle. Touchez pour choisir les versions à garder."
+            "$count contacts ou événements ont été modifiés en parallèle. Touchez pour choisir les versions à garder."
         }
         manager.notify(
             NOTIFICATION_ID,
             builder
                 .setSmallIcon(android.R.drawable.stat_notify_error)
-                .setContentTitle("Conflit de contacts PIMSync")
+                .setContentTitle("Conflit PIMSync")
                 .setContentText(text)
                 .setContentIntent(open)
                 .setAutoCancel(true)

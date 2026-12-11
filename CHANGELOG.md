@@ -4,6 +4,16 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
+## Agenda PIMSync (11 décembre 2026, non publié, à valider)
+
+- Nouveau calendrier **PIMSync** sur le compte PIMSync, visible dans Google Agenda, Samsung Agenda ou Etar ; on y crée, modifie et supprime des événements comme dans un agenda Google. Pas de CalDAV : la synchro passe par le journal Syncthing, comme les contacts.
+- Synchroniseur Agenda : une opération par série d'événements (objet `pimsync-event-*`, charge utile iCalendar). Champs : titre, lieu, description, début/fin, journée entière, fuseau horaire, répétition (RRULE), occurrences retirées (EXDATE), occurrences modifiées ou annulées, rappels, disponibilité, statut. Tout le calendrier PIMSync est synchronisé (pas de limite `pimsync-test-*`). Non pris en charge : invités, RDATE, couleur par événement.
+- Conflits d'agenda : mêmes règles et même écran que pour les contacts (comparaison champ par champ), notification commune.
+- Nouvel onglet **Agenda** : état, nombre d'événements et de conflits, Synchroniser / Activer l'agenda, Déplacer vers PIMSync (depuis un autre agenda, copie ou déplacement), Nouvel événement, Importer un .ics (aussi par « Ouvrir avec » ou « Partager »), Exporter en .ics.
+- Export .ics : tous les agendas (par défaut) ou agenda PIMSync seul ; l'export automatique suit la période et le dossier de l'export .vcf et écrit `PIMSync-agenda-<appareil>.ics`.
+- Le compte s'appelle désormais « PIMSync » (au lieu de « PIMSync — contacts de test »).
+- 6 tests du codec iCalendar. Compilation de l'app vérifiée hors Android Studio et tests de l'app passés en local (22) ; l'APK reste à compiler par la CI. Inclut tout le travail Contacts non publié (PR 1 et 2).
+
 ## Nouvel écran principal et export .vcf (11 décembre 2026, non publié, à valider)
 
 - Écran principal refait (proposition A validée par Greg) : trois onglets **Accueil**, **Journal**, **Réglages**.

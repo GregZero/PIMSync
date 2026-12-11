@@ -62,7 +62,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 | 6 | Verrou entre la synchronisation automatique et les écrans | À faire |
 | 7 | Fusion champ par champ dans l’écran de conflit | À faire |
 | 8 | Lever la limite `pimsync-test-*` pour de vrais contacts | À faire |
-| 9 | Étendre aux événements iCalendar, puis aux tâches | À faire |
+| 9 | Étendre aux événements iCalendar, puis aux tâches | Agenda codé le 11 décembre sur `claude/project-thread-8hzni1` (calendrier PIMSync, synchro du journal, onglet Agenda, import/déplacement/export .ics), pas encore publié ; tâches à faire |
 | 10 | Chiffrement au repos des fichiers du journal | À décider |
 | — | CI : le workflow n’exécute que les tests du moteur ; ajouter les tests du codec vCard (`:app:testDebugUnitTest`, sans bloquer l’APK) | À faire |
 
