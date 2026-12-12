@@ -303,12 +303,14 @@ class MainActivity : Activity() {
         agendaConflictRow = actionRow("Régler les conflits", "Choisir la version à garder") { ContactConflictsUi(this@MainActivity).show() }
         addView(agendaConflictRow, UiKit.matchWidth(dp(10)))
         addView(sectionTitle("Agenda"))
-        addView(actionRow("Déplacer vers PIMSync", "Depuis Google, Samsung ou l’appareil") { CalendarImport.showMove(this@MainActivity) }, UiKit.matchWidth())
+        addView(actionRow("Gérer les agendas", "Créer, renommer, masquer ici, privé, anniversaires") { CalendarManagerUi(this@MainActivity).show() }, UiKit.matchWidth())
+        addView(actionRow("Déplacer vers PIMSync", "Depuis Google, Samsung ou l’appareil") { CalendarImport.showMove(this@MainActivity) }, UiKit.matchWidth(dp(10)))
         addView(actionRow("Nouvel événement", "Ouvre l’agenda : choisis le calendrier PIMSync") { openNewEvent() }, UiKit.matchWidth(dp(10)))
         addView(actionRow("Importer un fichier .ics", "Invitation, sauvegarde ou export") { pickIcsToImport() }, UiKit.matchWidth(dp(10)))
         addView(actionRow("Exporter en .ics", "Tes agendas dans un seul fichier") { exportIcsNow() }, UiKit.matchWidth(dp(10)))
         addView(text(
-            "L’agenda PIMSync apparaît dans Google Agenda, Samsung Agenda ou Etar comme un calendrier du compte PIMSync. " +
+            "Les agendas PIMSync apparaissent dans Google Agenda, Samsung Agenda ou Etar sous le compte PIMSync. " +
+                "L’import et le déplacement vont dans l’agenda « PIMSync » ; change ensuite l’agenda d’un événement dans ton appli Agenda. " +
                 "Pris en charge : titre, lieu, description, horaires, journée entière, fuseau, répétitions, rappels. " +
                 "Les invités ne sont pas synchronisés.",
             13f, UiKit.MUTED

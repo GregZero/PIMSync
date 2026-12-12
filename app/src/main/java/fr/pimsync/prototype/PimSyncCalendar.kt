@@ -7,7 +7,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
-import android.graphics.Color
 import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
@@ -29,7 +28,17 @@ object PimSyncCalendar {
     const val PREFERENCE_EVENT_COUNT = "calendar_sync_last_event_count"
     const val PREFERENCE_CONFLICT_COUNT = "calendar_sync_last_conflict_count"
     const val notReadyMessage = "Active d’abord l’agenda PIMSync (onglet Agenda), puis recommence."
+    /** Nom technique (colonne NAME) du calendrier Android de l'agenda par défaut ; les autres portent leur objectId. */
     private const val CALENDAR_NAME = "pimsync"
+    const val BIRTHDAYS_NAME = "pimsync-birthdays"
+    const val PREFERENCE_BIRTHDAYS = "calendar_birthdays_enabled"
+
+    fun androidName(defId: String) = if (defId == CalendarDefs.DEFAULT_ID) CALENDAR_NAME else defId
+    fun defIdOf(androidName: String?) = when (androidName) {
+        CALENDAR_NAME -> CalendarDefs.DEFAULT_ID
+        null, BIRTHDAYS_NAME -> null
+        else -> androidName.takeIf { it.startsWith(CalendarDefs.PREFIX) }
+    }
     private const val DAY = 24L * 60L * 60L * 1000L
 
     data class CalendarInfo(val id: Long, val name: String, val accountName: String?, val accountType: String?)
@@ -47,22 +56,41 @@ object PimSyncCalendar {
         .appendQueryParameter(Calendars.ACCOUNT_TYPE, account.type)
         .build()
 
-    fun findCalendar(context: Context, account: Account = PimSyncAccount.account()): Long? =
+    /** Calendriers Android du compte PIMSync : identifiant → NAME. */
+    fun ourCalendars(context: Context, account: Account = PimSyncAccount.account()): Map<Long, String?> {
+        val out = linkedMapOf<Long, String?>()
         context.contentResolver.query(
-            Calendars.CONTENT_URI, arrayOf(Calendars._ID),
+            Calendars.CONTENT_URI, arrayOf(Calendars._ID, Calendars.NAME),
             "${Calendars.ACCOUNT_NAME} = ? AND ${Calendars.ACCOUNT_TYPE} = ?", arrayOf(account.name, account.type), null
-        )?.use { if (it.moveToFirst()) it.getLong(0) else null }
+        )?.use { c -> while (c.moveToNext()) out[c.getLong(0)] = c.getString(1) }
+        return out
+    }
 
-    /** Crée le calendrier « PIMSync » au premier appel ; le rend visible et synchronisé. */
-    fun ensureCalendar(context: Context, account: Account = PimSyncAccount.account()): Long {
-        findCalendar(context, account)?.let { return it }
+    private fun findNamed(context: Context, name: String, account: Account): Long? =
+        ourCalendars(context, account).entries.firstOrNull { it.value == name }?.key
+
+    /** Calendrier Android de l'agenda par défaut, s'il existe sur cet appareil. */
+    fun findCalendar(context: Context, account: Account = PimSyncAccount.account()): Long? = findNamed(context, CALENDAR_NAME, account)
+
+    /** Crée l'agenda par défaut « PIMSync » au premier appel (cible de l'import et du déplacement). */
+    fun ensureCalendar(context: Context, account: Account = PimSyncAccount.account()): Long =
+        findCalendar(context, account) ?: ensureNamed(context, CALENDAR_NAME, "PIMSync", CalendarDefs.DEFAULT_COLOR, false, account)
+
+    /** Crée ou met à jour un calendrier Android du compte PIMSync (nom affiché, couleur, droits). */
+    fun ensureNamed(context: Context, name: String, displayName: String, color: Int, readOnly: Boolean, account: Account = PimSyncAccount.account()): Long {
         val values = ContentValues().apply {
+            put(Calendars.CALENDAR_DISPLAY_NAME, displayName)
+            put(Calendars.CALENDAR_COLOR, color)
+            put(Calendars.CALENDAR_ACCESS_LEVEL, if (readOnly) Calendars.CAL_ACCESS_READ else Calendars.CAL_ACCESS_OWNER)
+        }
+        findNamed(context, name, account)?.let { id ->
+            context.contentResolver.update(syncUri(Calendars.CONTENT_URI, account), values, "${Calendars._ID} = ?", arrayOf(id.toString()))
+            return id
+        }
+        values.apply {
             put(Calendars.ACCOUNT_NAME, account.name)
             put(Calendars.ACCOUNT_TYPE, account.type)
-            put(Calendars.NAME, CALENDAR_NAME)
-            put(Calendars.CALENDAR_DISPLAY_NAME, "PIMSync")
-            put(Calendars.CALENDAR_COLOR, Color.parseColor("#2F6FDB"))
-            put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER)
+            put(Calendars.NAME, name)
             put(Calendars.OWNER_ACCOUNT, account.name)
             put(Calendars.VISIBLE, 1)
             put(Calendars.SYNC_EVENTS, 1)
@@ -71,7 +99,13 @@ object PimSyncCalendar {
             put(Calendars.ALLOWED_AVAILABILITY, "${Events.AVAILABILITY_BUSY},${Events.AVAILABILITY_FREE}")
         }
         return context.contentResolver.insert(syncUri(Calendars.CONTENT_URI, account), values)?.lastPathSegment?.toLongOrNull()
-            ?: error("Android a refusé la création du calendrier PIMSync.")
+            ?: error("Android a refusé la création de l’agenda « $displayName ».")
+    }
+
+    /** Supprime un calendrier Android du compte PIMSync et ses événements (le journal n'est pas touché). */
+    fun deleteCalendar(context: Context, id: Long, account: Account = PimSyncAccount.account()) {
+        context.contentResolver.delete(syncUri(Events.CONTENT_URI, account), "${Events.CALENDAR_ID} = ?", arrayOf(id.toString()))
+        context.contentResolver.delete(syncUri(Calendars.CONTENT_URI, account), "${Calendars._ID} = ?", arrayOf(id.toString()))
     }
 
     /** Calendriers des autres comptes (Google, Samsung, appareil…), pour « Déplacer vers PIMSync ». */
@@ -101,12 +135,14 @@ object PimSyncCalendar {
 
     /** Identifiants des événements principaux, de tous les calendriers ou du seul calendrier PIMSync. */
     fun masterIds(context: Context, pimSyncOnly: Boolean): List<Long> {
-        val calendar = if (pimSyncOnly) findCalendar(context) ?: return emptyList() else null
+        val calendars = if (pimSyncOnly) ourCalendars(context).filterValues { defIdOf(it) != null }.keys else null
+        if (calendars != null && calendars.isEmpty()) return emptyList()
         val ids = mutableListOf<Long>()
         context.contentResolver.query(
             Events.CONTENT_URI, arrayOf(Events._ID),
-            "${Events.DELETED} = 0 AND ${Events.ORIGINAL_ID} IS NULL" + if (calendar != null) " AND ${Events.CALENDAR_ID} = ?" else "",
-            calendar?.let { arrayOf(it.toString()) }, null
+            "${Events.DELETED} = 0 AND ${Events.ORIGINAL_ID} IS NULL" +
+                if (calendars != null) " AND ${Events.CALENDAR_ID} IN (${calendars.joinToString(",")})" else "",
+            null, null
         )?.use { c -> while (c.moveToNext()) ids += c.getLong(0) }
         return ids
     }

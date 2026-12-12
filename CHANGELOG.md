@@ -4,7 +4,17 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Agenda PIMSync (11 décembre 2026, non publié, à valider)
+## Version 0.2 : plusieurs agendas, agendas privés, anniversaires (12 décembre 2026, non publié, à valider)
+
+- Numérotation : l'APK passe en `0.2.N` (`PIMSync-0.2.N.apk`, pré-versions `v0.2.N`).
+- **Plusieurs agendas** nommés librement (« Agenda Greg », « Club ciné »…), décrits dans le journal (objets `pimsync-calendar-*`) et créés sur tous les appareils ; nom et couleur modifiables partout. L'agenda d'origine reste « PIMSync ». Un événement porte son agenda (`X-PIMSYNC-CALENDAR`) : le changer d'agenda dans l'appli Agenda le déplace partout.
+- **Mode par appareil** (réglage local, non synchronisé) : modifiable, lecture seule (les modifications locales sont annulées) ou masqué (le calendrier est retiré de ce téléphone).
+- **Agenda privé** : choisi à la création avec un mot de passe. Les événements sont chiffrés dans le journal (PBKDF2 + AES-GCM) ; seuls les appareils où le mot de passe a été saisi les affichent. Le nom de l'agenda reste lisible. Mot de passe non récupérable ; la clé dérivée est gardée dans les préférences privées de l'appli.
+- **Anniversaires** : agenda local en lecture seule, recalculé à chaque synchro de l'agenda depuis les dates de naissance de tous les contacts (une entrée par personne, répétée chaque année). Désactivé par défaut.
+- Écran **Gérer les agendas** (onglet Agenda) : créer, renommer, couleur, mode sur cet appareil, mot de passe, supprimer partout, anniversaires.
+- 8 tests de plus (charge utile, chiffrement, dates de naissance) ; compilation vérifiée hors Android Studio, 30 tests de l'app passés en local. L'APK reste à compiler par la CI.
+
+## Agenda PIMSync (11 décembre 2026, APK 0.1.46, à valider)
 
 - Nouveau calendrier **PIMSync** sur le compte PIMSync, visible dans Google Agenda, Samsung Agenda ou Etar ; on y crée, modifie et supprime des événements comme dans un agenda Google. Pas de CalDAV : la synchro passe par le journal Syncthing, comme les contacts.
 - Synchroniseur Agenda : une opération par série d'événements (objet `pimsync-event-*`, charge utile iCalendar). Champs : titre, lieu, description, début/fin, journée entière, fuseau horaire, répétition (RRULE), occurrences retirées (EXDATE), occurrences modifiées ou annulées, rappels, disponibilité, statut. Tout le calendrier PIMSync est synchronisé (pas de limite `pimsync-test-*`). Non pris en charge : invités, RDATE, couleur par événement.

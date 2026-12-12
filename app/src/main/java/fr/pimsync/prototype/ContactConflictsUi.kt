@@ -169,8 +169,11 @@ class ContactConflictsUi(private val activity: Activity) {
     private fun fieldsOf(operation: Operation): Map<String, String>? {
         if (operation.kind == OperationKind.DELETE) return null
         if (operation.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)) {
-            return runCatching { ICalendarCodec.fields(ICalendarCodec.decodeOne(operation.payload.orEmpty())) }
-                .getOrElse { mapOf("Contenu brut" to operation.payload.orEmpty()) }
+            val payload = operation.payload.orEmpty()
+            return runCatching {
+                EventPayload.unwrap(payload) { CalendarSettings.key(activity, it) }?.let(ICalendarCodec::fields)
+                    ?: mapOf("Contenu" to "chiffré (agenda privé verrouillé sur cet appareil)")
+            }.getOrElse { mapOf("Contenu brut" to payload) }
         }
         val card = runCatching { VCardCodec.decode(operation.payload.orEmpty()) }.getOrNull()
         return if (card != null) ContactCardFields.of(card) else mapOf("Contenu brut" to operation.payload.orEmpty())

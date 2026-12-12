@@ -15,6 +15,7 @@ import android.provider.CalendarContract.Events
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import fr.pimsync.engine.ConflictHeads
+import fr.pimsync.engine.ObjectInspection
 import fr.pimsync.engine.ObjectState
 import fr.pimsync.engine.PimSyncEngine
 import fr.pimsync.engine.VersionVector
@@ -46,15 +47,17 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
                     "Attendez la fin de Syncthing ou mettez l’application à jour, puis relancez la synchronisation."
             }
             val engine = PimSyncEngine(store, deviceId)
-            val calendarId = PimSyncCalendar.ensureCalendar(context, account)
-            upload(calendarId, engine)
-            download(calendarId, engine, deviceId)
+            val defs = readDefinitions(engine.inspectAll(), deviceId)
+            val calendars = applyCalendars(account, defs)
+            upload(calendars, defs, engine)
+            download(calendars, engine, deviceId)
+            BirthdayCalendar.refresh(context)
 
             val all = engine.inspectAll()
             val inspections = all.filter { it.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX) }
             val journalCount = inspections.count { it.state is ObjectState.Current }
             val conflictCount = inspections.count { it.state is ObjectState.Conflict }
-            val eventCount = localMasters(calendarId).size
+            val eventCount = localMasters(calendars.values).size
             ConflictNotifier.update(context, preferences, PimSyncObjects.conflictIds(all))
             val notice = if (conflictCount > 0) " ATTENTION : $conflictCount conflit(s) d’agenda à résoudre (onglet Agenda)." else ""
             preferences.edit()
@@ -63,7 +66,7 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
                 .putBoolean(PimSyncCalendar.PREFERENCE_LAST_OK, true)
                 .apply()
             CalendarExport.runIfDue(context)
-            save(preferences, "Réussite — journal : $journalCount événement(s) actif(s) ; Agenda Android : $eventCount événement(s) dans le calendrier PIMSync.$notice")
+            save(preferences, "Réussite — journal : $journalCount événement(s) actif(s) ; Agenda Android : $eventCount événement(s) dans ${calendars.size} agenda(s) PIMSync affiché(s) ici.$notice")
         } catch (error: Exception) {
             Log.e(TAG, "Synchronisation de l’agenda PIMSync impossible", error)
             preferences.edit().putBoolean(PimSyncCalendar.PREFERENCE_LAST_OK, false).apply()
@@ -77,25 +80,60 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
             .putLong(PimSyncCalendar.PREFERENCE_LAST_TIME, System.currentTimeMillis()).commit()
     }
 
-    private data class Row(val id: Long, val syncId: String?, val dirty: Boolean, val deleted: Boolean, val version: String?, val originalId: Long?)
+    private data class Row(val id: Long, val syncId: String?, val dirty: Boolean, val deleted: Boolean, val version: String?,
+        val originalId: Long?, val calendarId: Long)
 
-    private fun rows(selection: String, args: Array<String>): List<Row> =
+    private fun rows(selection: String, args: Array<String>?): List<Row> =
         context.contentResolver.query(
             Events.CONTENT_URI,
-            arrayOf(Events._ID, Events._SYNC_ID, Events.DIRTY, Events.DELETED, Events.SYNC_DATA1, Events.ORIGINAL_ID),
+            arrayOf(Events._ID, Events._SYNC_ID, Events.DIRTY, Events.DELETED, Events.SYNC_DATA1, Events.ORIGINAL_ID, Events.CALENDAR_ID),
             selection, args, null
         )?.use { c ->
             buildList {
                 while (c.moveToNext()) add(Row(c.getLong(0), c.getString(1), c.getInt(2) != 0, c.getInt(3) != 0, c.getString(4),
-                    if (c.isNull(5)) null else c.getLong(5)))
+                    if (c.isNull(5)) null else c.getLong(5), c.getLong(6)))
             }
         } ?: emptyList()
 
-    private fun localMasters(calendarId: Long) =
-        rows("${Events.CALENDAR_ID} = ? AND ${Events.ORIGINAL_ID} IS NULL AND ${Events.DELETED} = 0", arrayOf(calendarId.toString()))
+    private fun inCalendars(ids: Collection<Long>) = "${Events.CALENDAR_ID} IN (${ids.joinToString(",").ifEmpty { "-1" }})"
 
-    private fun upload(calendarId: Long, engine: PimSyncEngine) {
-        val dirty = rows("${Events.CALENDAR_ID} = ? AND ${Events.DIRTY} = 1", arrayOf(calendarId.toString()))
+    private fun localMasters(calendarIds: Collection<Long>) =
+        rows("${inCalendars(calendarIds)} AND ${Events.ORIGINAL_ID} IS NULL AND ${Events.DELETED} = 0", null)
+
+    /** Agendas décrits dans le journal, plus l'agenda par défaut ; un agenda supprimé disparaît. */
+    private fun readDefinitions(all: List<ObjectInspection>, ownDeviceId: String): Map<String, CalendarDef> {
+        val defs = linkedMapOf(CalendarDefs.DEFAULT_ID to CalendarDefs.default())
+        for (inspection in all.filter { it.objectId.startsWith(CalendarDefs.PREFIX) }) {
+            val payload = when (val state = inspection.state) {
+                is ObjectState.Current -> state.operation.payload
+                is ObjectState.Conflict -> ConflictHeads.preferredForDisplay(state.concurrentOperations, ownDeviceId)?.payload
+                is ObjectState.Deleted -> { defs.remove(inspection.objectId); null }
+                ObjectState.Missing -> null
+            } ?: continue
+            runCatching { CalendarDefs.decode(inspection.objectId, payload) }.getOrNull()?.let { defs[it.objectId] = it }
+        }
+        return defs
+    }
+
+    /** Crée, met à jour ou retire les calendriers Android selon les agendas et leur mode ici. Renvoie agenda → calendrier. */
+    private fun applyCalendars(account: Account, defs: Map<String, CalendarDef>): Map<String, Long> {
+        val shown = linkedMapOf<String, Long>()
+        for (def in defs.values) {
+            if (!CalendarSettings.visible(context, def)) continue
+            val readOnly = CalendarSettings.mode(context, def.objectId) == CalendarMode.READ_ONLY
+            val name = def.name + if (def.isPrivate) " 🔒" else ""
+            shown[def.objectId] = PimSyncCalendar.ensureNamed(context, PimSyncCalendar.androidName(def.objectId), name, def.color, readOnly, account)
+        }
+        PimSyncCalendar.ourCalendars(context, account).forEach { (id, name) ->
+            val defId = PimSyncCalendar.defIdOf(name)
+            if (name != PimSyncCalendar.BIRTHDAYS_NAME && (defId == null || defId !in shown)) PimSyncCalendar.deleteCalendar(context, id, account)
+        }
+        return shown
+    }
+
+    private fun upload(calendars: Map<String, Long>, defs: Map<String, CalendarDef>, engine: PimSyncEngine) {
+        val byCalendar = calendars.entries.associate { (defId, id) -> id to defId }
+        val dirty = rows("${inCalendars(calendars.values)} AND ${Events.DIRTY} = 1", null)
         val masterIds = dirty.map { it.originalId ?: it.id }.distinct()
         val eventsUri = PimSyncCalendar.syncUri(Events.CONTENT_URI)
         for (masterId in masterIds) {
@@ -105,6 +143,12 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
                 dirty.filter { it.originalId == masterId }.forEach { PimSyncCalendar.deleteSeries(context, it.id) }
                 continue
             }
+            val defId = byCalendar[master.calendarId] ?: continue
+            if (CalendarSettings.mode(context, defId) == CalendarMode.READ_ONLY) {
+                // Lecture seule sur cet appareil : on annule la modification, le journal la réécrira.
+                PimSyncCalendar.deleteSeries(context, masterId)
+                continue
+            }
             val ownId = master.syncId?.takeIf { it.startsWith(PimSyncCalendar.EVENT_PREFIX) }
             val base = decodeVersion(master.version)
             if (master.deleted) {
@@ -112,12 +156,13 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
                 PimSyncCalendar.deleteSeries(context, masterId)
                 continue
             }
+            val key = if (defs[defId]?.isPrivate == true) CalendarSettings.key(context, defId) ?: continue else null
             // Une exception supprimée revient à l'occurrence normale : on la retire avant de relire la série.
             context.contentResolver.delete(eventsUri, "${Events.ORIGINAL_ID} = ? AND ${Events.DELETED} = 1", arrayOf(masterId.toString()))
             val objectId = ownId ?: "${PimSyncCalendar.EVENT_PREFIX}${UUID.randomUUID()}"
             var series = PimSyncCalendar.readSeries(context, masterId)
             if (series.master.uid.isBlank()) series = series.copy(master = series.master.copy(uid = objectId))
-            val operation = engine.upsertFromBase(objectId, ICalendarCodec.encode(series), base)
+            val operation = engine.upsertFromBase(objectId, EventPayload.wrap(defId, series, key), base)
             context.contentResolver.update(eventsUri, ContentValues().apply {
                 put(Events._SYNC_ID, objectId)
                 put(Events.SYNC_DATA1, encodeVersion(operation.version))
@@ -131,28 +176,38 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
         }
     }
 
-    private fun download(calendarId: Long, engine: PimSyncEngine, ownDeviceId: String) {
-        val local = localMasters(calendarId).filter { it.syncId != null }.associateBy { it.syncId!! }
+    private fun download(calendars: Map<String, Long>, engine: PimSyncEngine, ownDeviceId: String) {
+        val local = localMasters(calendars.values).filter { it.syncId != null }.associateBy { it.syncId!! }
+        val keyFor = { defId: String -> CalendarSettings.key(context, defId) }
         for (inspection in engine.inspectAll().filter { it.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX) }) {
             val existing = local[inspection.objectId]
             try {
-                when (val state = inspection.state) {
-                    is ObjectState.Current -> {
-                        if (existing?.dirty == true) continue
-                        if (existing == null || decodeVersion(existing.version) != state.operation.version) {
-                            PimSyncCalendar.writeSeries(context, calendarId, existing?.id, ICalendarCodec.decodeOne(state.operation.payload.orEmpty()),
-                                inspection.objectId, encodeVersion(state.operation.version))
-                        }
+                val shown = when (val state = inspection.state) {
+                    is ObjectState.Current -> state.operation
+                    // Comme pour les contacts : pendant un conflit, l'événement reste visible, on n'écrase pas la version locale.
+                    is ObjectState.Conflict -> if (existing == null) ConflictHeads.preferredForDisplay(state.concurrentOperations, ownDeviceId) else null
+                    is ObjectState.Deleted -> {
+                        if (existing != null && !existing.dirty) PimSyncCalendar.deleteSeries(context, existing.id)
+                        null
                     }
-                    is ObjectState.Deleted -> if (existing != null && !existing.dirty) PimSyncCalendar.deleteSeries(context, existing.id)
-                    is ObjectState.Conflict -> if (existing == null) {
-                        // Comme pour les contacts : l'événement reste visible pendant le conflit.
-                        ConflictHeads.preferredForDisplay(state.concurrentOperations, ownDeviceId)?.let { shown ->
-                            PimSyncCalendar.writeSeries(context, calendarId, null, ICalendarCodec.decodeOne(shown.payload.orEmpty()),
-                                inspection.objectId, encodeVersion(shown.version))
-                        }
-                    }
-                    ObjectState.Missing -> Unit
+                    ObjectState.Missing -> null
+                } ?: continue
+                if (existing?.dirty == true) continue
+                val payload = shown.payload.orEmpty()
+                val target = calendars[EventPayload.calendarOf(payload)]
+                val series = if (target != null) EventPayload.unwrap(payload, keyFor) else null
+                if (target == null || series == null) {
+                    // Agenda masqué, supprimé ou verrouillé sur cet appareil : l'événement n'y est pas affiché.
+                    if (existing != null) PimSyncCalendar.deleteSeries(context, existing.id)
+                    continue
+                }
+                val version = encodeVersion(shown.version)
+                if (existing != null && existing.calendarId != target) {
+                    // Changement d'agenda : on recrée l'événement dans le bon calendrier.
+                    PimSyncCalendar.deleteSeries(context, existing.id)
+                    PimSyncCalendar.writeSeries(context, target, null, series, inspection.objectId, version)
+                } else if (existing == null || decodeVersion(existing.version) != shown.version) {
+                    PimSyncCalendar.writeSeries(context, target, existing?.id, series, inspection.objectId, version)
                 }
             } catch (error: Exception) {
                 // Un événement illisible ne doit pas bloquer les autres.

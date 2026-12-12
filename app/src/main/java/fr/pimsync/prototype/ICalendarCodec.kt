@@ -36,14 +36,17 @@ data class PimEventSeries(val master: PimEvent, val exceptions: List<PimEvent> =
 object ICalendarCodec {
     private const val DAY = 24L * 60L * 60L * 1000L
 
-    fun encode(series: PimEventSeries, stampMillis: Long = System.currentTimeMillis()): String =
-        encodeCalendar(listOf(series), stampMillis)
+    /** [calendarId] : agenda PIMSync de la série, écrit en `X-PIMSYNC-CALENDAR` (charge utile du journal seulement). */
+    fun encode(series: PimEventSeries, stampMillis: Long = System.currentTimeMillis(), calendarId: String? = null): String =
+        encodeCalendar(listOf(series), stampMillis, calendarId)
 
-    fun encodeCalendar(all: List<PimEventSeries>, stampMillis: Long = System.currentTimeMillis()): String {
+    fun encodeCalendar(all: List<PimEventSeries>, stampMillis: Long = System.currentTimeMillis(), calendarId: String? = null): String {
         val lines = mutableListOf("BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//PIMSync//PIMSync//FR", "CALSCALE:GREGORIAN")
         for (series in all) {
             val master = series.master
-            lines += event(master, master, stampMillis)
+            lines += event(master, master, stampMillis).let { lines ->
+                if (calendarId == null) lines else lines.dropLast(1) + "X-PIMSYNC-CALENDAR:$calendarId" + lines.last()
+            }
             series.exceptions.forEach { lines += event(it.copy(uid = master.uid), master, stampMillis) }
         }
         lines += "END:VCALENDAR"

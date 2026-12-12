@@ -15,15 +15,15 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 ## Structure
 
 - `engine/` : Kotlin pur, sans Android, tests JUnit 5 (`fr.pimsync.engine`). Opérations, vecteurs de version, conflits, politiques (mise à l'écart de fichiers, alertes, choix de la version affichée).
-- `app/` : application Android (`fr.pimsync.prototype`). `MainActivity`, `PimSyncContactsSyncAdapter` (synchro Contacts), `SafOperationStore` (journal via SAF), `VCardCodec`, `VCardFileImport` (lecture des .vcf 2.1/3.0 reçus), `ContactImportUi`, `ContactMoveActivity` et `VCardImportActivity` (import vers PIMSync), `ContactExport` (export .vcf), agenda : `ICalendarCodec` (iCalendar), `PimSyncCalendar` (fournisseur Agenda), `PimSyncCalendarSyncAdapter`, `CalendarImport` (import .ics, déplacement), `CalendarExport` (export .ics), `UiKit` (éléments d’interface), `ContactConflictsUi`, `ConflictNotifier`, `PimSyncSchedule`, `DeviceIdentity`. Tests unitaires JUnit 4 dans `app/src/test`.
+- `app/` : application Android (`fr.pimsync.prototype`). `MainActivity`, `PimSyncContactsSyncAdapter` (synchro Contacts), `SafOperationStore` (journal via SAF), `VCardCodec`, `VCardFileImport` (lecture des .vcf 2.1/3.0 reçus), `ContactImportUi`, `ContactMoveActivity` et `VCardImportActivity` (import vers PIMSync), `ContactExport` (export .vcf), agenda : `ICalendarCodec` (iCalendar), `PimSyncCalendar` (fournisseur Agenda), `PimSyncCalendarSyncAdapter`, `CalendarImport` (import .ics, déplacement), `CalendarExport` (export .ics), `CalendarBook` (agendas `pimsync-calendar-*`, chiffrement des agendas privés, charge utile), `CalendarSettings` (mode par appareil, clés), `CalendarManagerUi`, `BirthdayCalendar`, `UiKit` (éléments d’interface), `ContactConflictsUi`, `ConflictNotifier`, `PimSyncSchedule`, `DeviceIdentity`. Tests unitaires JUnit 4 dans `app/src/test`.
 - Journal : `PIMSync/devices/<identifiant>/operations/*.json` dans le dossier SAF partagé.
 
 ## Compilation et tests
 
 - Versions : Kotlin 2.0.21, Gradle 8.9, Java 17, AGP 8.7.3, compileSdk 35, minSdk 23.
 - Moteur : `gradle :engine:test`. Codec vCard : `gradle :app:testDebugUnitTest` (la CI ne l'exécute pas encore).
-- L'APK se compile par la CI GitHub (`.github/workflows/android-build.yml`, qui lance `:engine:test :app:assembleDebug`). Ne suppose pas qu'un SDK Android est disponible en local. L'APK s'appelle `PIMSync-0.1.N.apk` ; chaque compilation signée de `feature/claude-dev` la publie en pré-version `v0.1.N` sur la page Releases.
-- Version affichée : `0.1.<numéro d'exécution CI>`. Elle augmente à chaque exécution et ne prouve pas la présence d'une fonction.
+- L'APK se compile par la CI GitHub (`.github/workflows/android-build.yml`, qui lance `:engine:test :app:assembleDebug`). Ne suppose pas qu'un SDK Android est disponible en local. L'APK s'appelle `PIMSync-0.2.N.apk` ; chaque compilation signée de `feature/claude-dev` la publie en pré-version `v0.2.N` sur la page Releases.
+- Version affichée : `0.2.<numéro d'exécution CI>` (0.1 jusqu'au 11 décembre 2026). Elle augmente à chaque exécution et ne prouve pas la présence d'une fonction.
 
 ## Règles de conception à ne pas casser
 
