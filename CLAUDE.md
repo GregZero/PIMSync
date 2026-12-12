@@ -15,15 +15,15 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 ## Structure
 
 - `engine/` : Kotlin pur, sans Android, tests JUnit 5 (`fr.pimsync.engine`). Opérations, vecteurs de version, conflits, politiques (mise à l'écart de fichiers, alertes, choix de la version affichée).
-- `app/` : application Android (`fr.pimsync.prototype`). `MainActivity`, `PimSyncContactsSyncAdapter` (synchro Contacts), `SafOperationStore` (journal via SAF), `VCardCodec`, `VCardFileImport` (lecture des .vcf 2.1/3.0 reçus), `ContactImportUi`, `ContactMoveActivity` et `VCardImportActivity` (import vers PIMSync), `ContactExport` (export .vcf), `UiKit` (éléments d’interface), `ContactConflictsUi`, `ConflictNotifier`, `PimSyncSchedule`, `DeviceIdentity`. Tests unitaires JUnit 4 dans `app/src/test`.
+- `app/` : application Android (`fr.pimsync.prototype`). `MainActivity`, `PimSyncContactsSyncAdapter` (synchro Contacts), `SafOperationStore` (journal via SAF), `VCardCodec`, `VCardFileImport` (lecture des .vcf 2.1/3.0 reçus), `ContactImportUi`, `ContactMoveActivity` et `VCardImportActivity` (import vers PIMSync), `ContactExport` (export .vcf), agenda : `ICalendarCodec` (iCalendar), `PimSyncCalendar` (fournisseur Agenda), `PimSyncCalendarSyncAdapter`, `CalendarImport` (import .ics, déplacement), `CalendarExport` (export .ics), `CalendarBook` (agendas `pimsync-calendar-*`, chiffrement des agendas privés, charge utile), `CalendarSettings` (mode par appareil, clés), `CalendarManagerUi`, `BirthdayCalendar`, `UiKit` (éléments d’interface), `ContactConflictsUi`, `ConflictNotifier`, `PimSyncSchedule`, `DeviceIdentity`. Tests unitaires JUnit 4 dans `app/src/test`.
 - Journal : `PIMSync/devices/<identifiant>/operations/*.json` dans le dossier SAF partagé.
 
 ## Compilation et tests
 
 - Versions : Kotlin 2.0.21, Gradle 8.9, Java 17, AGP 8.7.3, compileSdk 35, minSdk 23.
 - Moteur : `gradle :engine:test`. Codec vCard : `gradle :app:testDebugUnitTest` (la CI ne l'exécute pas encore).
-- L'APK se compile par la CI GitHub (`.github/workflows/android-build.yml`, qui lance `:engine:test :app:assembleDebug`). Ne suppose pas qu'un SDK Android est disponible en local. L'APK s'appelle `PIMSync-0.1.N.apk` ; chaque compilation signée de `feature/claude-dev` la publie en pré-version `v0.1.N` sur la page Releases.
-- Version affichée : `0.1.<numéro d'exécution CI>`. Elle augmente à chaque exécution et ne prouve pas la présence d'une fonction.
+- L'APK se compile par la CI GitHub (`.github/workflows/android-build.yml`, qui lance `:engine:test :app:assembleDebug`). Ne suppose pas qu'un SDK Android est disponible en local. L'APK s'appelle `PIMSync-0.2.N.apk` ; chaque compilation signée de `feature/claude-dev` la publie en pré-version `v0.2.N` sur la page Releases.
+- Version affichée : `0.2.<numéro d'exécution CI>` (0.1 jusqu'au 11 décembre 2026). Elle augmente à chaque exécution et ne prouve pas la présence d'une fonction.
 
 ## Règles de conception à ne pas casser
 
@@ -33,7 +33,7 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 - Le journal est append-only : ne jamais supprimer ni modifier une opération existante.
 - Chaque téléphone n'écrit que dans son propre dossier. Deux appareils ne doivent jamais partager le même identifiant ; un identifiant déjà enregistré n'est jamais changé.
 - Un fichier incomplet ou d'un schéma plus récent bloque l'écriture ; un fichier complet mais inutilisable depuis plus de 10 minutes est mis de côté.
-- Périmètre actuel : seuls les objets `pimsync-test-*` et le compte PIMSync. Ne jamais lire ni modifier les contacts Google, SIM ou appareil, sauf par l'import que l'utilisateur lance lui-même (`ContactImportUi`, décidé le 8 décembre 2026) : il lit les contacts qu'il coche et ne supprime l'original que s'il choisit « Déplacer », après la copie. Exception aussi : l'export .vcf (`ContactExport`), en lecture seule, couvre tous les comptes si le réglage « Contenu » le demande (décidé le 11 décembre 2026). Données de test fictives (`example.invalid`).
+- Périmètre actuel : seuls les objets `pimsync-test-*` et le compte PIMSync. Agenda : tous les événements du calendrier PIMSync (objets `pimsync-event-*`, décidé le 11 décembre 2026) ; les autres agendas ne sont lus que par le déplacement et l'export lancés par l'utilisateur. Ne jamais lire ni modifier les contacts Google, SIM ou appareil, sauf par l'import que l'utilisateur lance lui-même (`ContactImportUi`, décidé le 8 décembre 2026) : il lit les contacts qu'il coche et ne supprime l'original que s'il choisit « Déplacer », après la copie. Exception aussi : l'export .vcf (`ContactExport`), en lecture seule, couvre tous les comptes si le réglage « Contenu » le demande (décidé le 11 décembre 2026). Données de test fictives (`example.invalid`).
 - Aucun secret ni clé dans le dépôt.
 
 ## Pièges connus

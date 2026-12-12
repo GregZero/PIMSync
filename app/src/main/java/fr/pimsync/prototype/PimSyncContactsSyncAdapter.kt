@@ -50,7 +50,8 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
             uploadAndroidChanges(account, engine)
             downloadPimSyncContacts(account, engine, deviceId)
             ensureUngroupedContactsVisible(account)
-            val inspections = engine.inspectAll().filter { it.objectId.startsWith(TEST_CONTACT_PREFIX) }
+            val allInspections = engine.inspectAll()
+            val inspections = allInspections.filter { it.objectId.startsWith(TEST_CONTACT_PREFIX) }
             val journalCount = inspections.count { it.state is ObjectState.Current }
             val conflictCount = inspections.count { it.state is ObjectState.Conflict }
             val contactCount = countAccountContacts(account)
@@ -59,11 +60,7 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
             } else {
                 ""
             }
-            ConflictNotifier.update(
-                context,
-                preferences,
-                inspections.filter { it.state is ObjectState.Conflict }.map { it.objectId }.toSet()
-            )
+            ConflictNotifier.update(context, preferences, PimSyncObjects.conflictIds(allInspections))
             val quarantineNotice = if (journalRead.quarantinedRecords.isNotEmpty()) {
                 " ${journalRead.quarantinedRecords.size} fichier(s) corrompu(s) du journal ignoré(s) : " +
                     journalRead.quarantinedRecords.take(3).joinToString(", ") + "."

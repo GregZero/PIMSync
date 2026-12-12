@@ -62,9 +62,18 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 | 6 | Verrou entre la synchronisation automatique et les écrans | À faire |
 | 7 | Fusion champ par champ dans l’écran de conflit | À faire |
 | 8 | Lever la limite `pimsync-test-*` pour de vrais contacts | À faire |
-| 9 | Étendre aux événements iCalendar, puis aux tâches | À faire |
+| 9 | Étendre aux événements iCalendar, puis aux tâches | Agenda codé le 11 décembre sur `claude/project-thread-8hzni1` (calendrier PIMSync, synchro du journal, onglet Agenda, import/déplacement/export .ics), pas encore publié ; tâches à faire |
+| 9 bis | Plusieurs agendas, mode par appareil, agenda privé chiffré, anniversaires (version 0.2) | Codé le 12 décembre sur `claude/project-thread-8hzni1`, à valider |
 | 10 | Chiffrement au repos des fichiers du journal | À décider |
 | — | CI : le workflow n’exécute que les tests du moteur ; ajouter les tests du codec vCard (`:app:testDebugUnitTest`, sans bloquer l’APK) | À faire |
+
+### Versions prévues (décidé avec Greg le 12 décembre 2026)
+
+- **0.2** : agenda complet (calendrier synchronisé, plusieurs agendas, privé, anniversaires, .ics), puis validation sur deux téléphones.
+- **0.3** : fiabilité et vrais contacts (priorités 3 à 8 : adresses, photos, index SAF, verrou, fusion, fin de `pimsync-test-*`).
+- **0.4** : tâches (VTODO, compatibles Tasks.org).
+- **0.5** : plusieurs dossiers sources, dont Google Drive et ses dossiers partagés. À étudier : l'appli Drive Android ne garde pas de copie locale et ne laisse pas choisir un dossier entier (API Drive dans PIMSync, ou appli de synchro type FolderSync).
+- **Ensuite** : chiffrement de tout le journal, publication depuis `main`.
 
 ## Questions ouvertes
 

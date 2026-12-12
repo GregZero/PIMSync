@@ -19,7 +19,7 @@ import fr.pimsync.engine.PimSyncEngine
 import java.text.DateFormat
 import java.util.Date
 
-/** Lists contact conflicts found in the PIMSync journal and lets the user choose which version to keep. */
+/** Lists contact and calendar conflicts found in the PIMSync journal and lets the user choose which version to keep. */
 class ContactConflictsUi(private val activity: Activity) {
     private data class Conflict(val objectId: String, val versions: List<Operation>)
 
@@ -31,7 +31,7 @@ class ContactConflictsUi(private val activity: Activity) {
             if (conflicts.isEmpty()) {
                 ConflictNotifier.update(activity, preferences, emptySet())
                 AlertDialog.Builder(activity)
-                    .setTitle("Conflits de contacts")
+                    .setTitle("Conflits")
                     .setMessage("Aucun conflit à résoudre dans le journal PIMSync.")
                     .setPositiveButton("Fermer", null)
                     .show()
@@ -43,14 +43,14 @@ class ContactConflictsUi(private val activity: Activity) {
 
     private fun loadConflicts(engine: PimSyncEngine): List<Conflict> =
         engine.inspectAll()
-            .filter { it.objectId.startsWith(PimSyncContactsSyncAdapter.TEST_CONTACT_PREFIX) }
+            .filter { PimSyncObjects.isSynced(it.objectId) }
             .mapNotNull { inspection ->
                 (inspection.state as? ObjectState.Conflict)?.let { Conflict(inspection.objectId, it.concurrentOperations) }
             }
 
     private fun showList(conflicts: List<Conflict>) {
         AlertDialog.Builder(activity)
-            .setTitle("Conflits de contacts (${conflicts.size})")
+            .setTitle("Conflits (${conflicts.size})")
             .setItems(conflicts.map(::title).toTypedArray()) { _, which -> showComparison(conflicts[which]) }
             .setNegativeButton("Fermer", null)
             .show()
@@ -73,7 +73,7 @@ class ContactConflictsUi(private val activity: Activity) {
 
     private fun showChoice(conflict: Conflict) {
         val options = conflict.versions.map {
-            if (it.kind == OperationKind.DELETE) "Supprimer le contact (${label(it)})"
+            if (it.kind == OperationKind.DELETE) "Supprimer (${label(it)})"
             else "Garder la version de ${label(it)}" + differences(conflict, it).joinToString("") { line -> "\n   $line" }
         }
         AlertDialog.Builder(activity)
@@ -86,16 +86,16 @@ class ContactConflictsUi(private val activity: Activity) {
     private fun confirm(conflict: Conflict, chosen: Operation) {
         val deleting = chosen.kind == OperationKind.DELETE
         val message = if (deleting) {
-            "Le contact sera supprimé sur tous les téléphones après synchronisation. " +
+            "L’élément sera supprimé sur tous les téléphones après synchronisation. " +
                 "Les anciennes versions restent dans le journal PIMSync."
         } else {
             val details = differences(conflict, chosen)
-            "La version de ${label(chosen)} deviendra la fiche commune. L’autre version sera remplacée sur les " +
+            "La version de ${label(chosen)} deviendra la version commune. L’autre version sera remplacée sur les " +
                 "téléphones après synchronisation, mais elle reste dans le journal PIMSync." +
                 if (details.isEmpty()) "" else "\n\nValeurs retenues :\n" + details.joinToString("\n") { "• $it" }
         }
         AlertDialog.Builder(activity)
-            .setTitle(if (deleting) "Supprimer ce contact ?" else "Confirmer ce choix ?")
+            .setTitle(if (deleting) "Supprimer cet élément ?" else "Confirmer ce choix ?")
             .setMessage(message)
             .setPositiveButton(if (deleting) "Supprimer" else "Confirmer") { _, _ -> resolve(conflict, chosen) }
             .setNegativeButton("Annuler", null)
@@ -124,18 +124,19 @@ class ContactConflictsUi(private val activity: Activity) {
                     putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
                 })
             }
+            if (preferences.getBoolean(PimSyncCalendar.PREFERENCE_ENABLED, false)) PimSyncCalendar.requestSync()
             toast("Conflit résolu. Synchronisation demandée ; Syncthing transmettra le choix à l’autre téléphone.")
         }
     }
 
     private fun describe(conflict: Conflict): String = buildString {
         appendLine(
-            "${conflict.versions.size} versions de cette fiche ont été modifiées en parallèle. " +
+            "${conflict.versions.size} versions de cet élément ont été modifiées en parallèle. " +
                 "Elles sont toutes conservées dans le journal : rien n’est écrasé tant que tu n’as pas choisi."
         )
         appendLine()
         conflict.versions.filter { it.kind == OperationKind.DELETE }.forEach {
-            appendLine("• ${label(it)} a SUPPRIMÉ ce contact.")
+            appendLine("• ${label(it)} l’a SUPPRIMÉ.")
         }
         val rows = ConflictComparison.compare(conflict.versions.map { operation ->
             ComparableVersion(label(operation), fieldsOf(operation))
@@ -167,14 +168,21 @@ class ContactConflictsUi(private val activity: Activity) {
 
     private fun fieldsOf(operation: Operation): Map<String, String>? {
         if (operation.kind == OperationKind.DELETE) return null
+        if (operation.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)) {
+            val payload = operation.payload.orEmpty()
+            return runCatching {
+                EventPayload.unwrap(payload) { CalendarSettings.key(activity, it) }?.let(ICalendarCodec::fields)
+                    ?: mapOf("Contenu" to "chiffré (agenda privé verrouillé sur cet appareil)")
+            }.getOrElse { mapOf("Contenu brut" to payload) }
+        }
         val card = runCatching { VCardCodec.decode(operation.payload.orEmpty()) }.getOrNull()
         return if (card != null) ContactCardFields.of(card) else mapOf("Contenu brut" to operation.payload.orEmpty())
     }
 
     private fun title(conflict: Conflict): String =
         conflict.versions.firstNotNullOfOrNull { operation ->
-            fieldsOf(operation)?.get("Nom")?.takeIf(String::isNotBlank)
-        } ?: "Contact sans nom"
+            fieldsOf(operation)?.let { it["Nom"] ?: it["Titre"]?.takeIf(String::isNotBlank)?.let { t -> "Agenda : $t" } }?.takeIf(String::isNotBlank)
+        } ?: if (conflict.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)) "Événement sans titre" else "Contact sans nom"
 
     private fun label(operation: Operation): String {
         val date = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(operation.createdAtMillis))

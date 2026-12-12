@@ -47,7 +47,7 @@ android {
         val githubRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
         val githubRunAttempt = System.getenv("GITHUB_RUN_ATTEMPT")?.toIntOrNull() ?: 1
         versionCode = githubRunNumber?.let { it * 100 + githubRunAttempt } ?: 1
-        versionName = githubRunNumber?.let { "0.1.$it" } ?: "0.1.0"
+        versionName = githubRunNumber?.let { "0.2.$it" } ?: "0.2.0"
     }
 }
 

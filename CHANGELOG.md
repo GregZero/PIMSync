@@ -4,6 +4,26 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
+## Version 0.2 : plusieurs agendas, agendas privés, anniversaires (12 décembre 2026, non publié, à valider)
+
+- Numérotation : l'APK passe en `0.2.N` (`PIMSync-0.2.N.apk`, pré-versions `v0.2.N`).
+- **Plusieurs agendas** nommés librement (« Agenda Greg », « Club ciné »…), décrits dans le journal (objets `pimsync-calendar-*`) et créés sur tous les appareils ; nom et couleur modifiables partout. L'agenda d'origine reste « PIMSync ». Un événement porte son agenda (`X-PIMSYNC-CALENDAR`) : le changer d'agenda dans l'appli Agenda le déplace partout.
+- **Mode par appareil** (réglage local, non synchronisé) : modifiable, lecture seule (les modifications locales sont annulées) ou masqué (le calendrier est retiré de ce téléphone).
+- **Agenda privé** : choisi à la création avec un mot de passe. Les événements sont chiffrés dans le journal (PBKDF2 + AES-GCM) ; seuls les appareils où le mot de passe a été saisi les affichent. Le nom de l'agenda reste lisible. Mot de passe non récupérable ; la clé dérivée est gardée dans les préférences privées de l'appli.
+- **Anniversaires** : agenda local en lecture seule, recalculé à chaque synchro de l'agenda depuis les dates de naissance de tous les contacts (une entrée par personne, répétée chaque année). Désactivé par défaut.
+- Écran **Gérer les agendas** (onglet Agenda) : créer, renommer, couleur, mode sur cet appareil, mot de passe, supprimer partout, anniversaires.
+- 8 tests de plus (charge utile, chiffrement, dates de naissance) ; compilation vérifiée hors Android Studio, 30 tests de l'app passés en local. L'APK reste à compiler par la CI.
+
+## Agenda PIMSync (11 décembre 2026, APK 0.1.46, à valider)
+
+- Nouveau calendrier **PIMSync** sur le compte PIMSync, visible dans Google Agenda, Samsung Agenda ou Etar ; on y crée, modifie et supprime des événements comme dans un agenda Google. Pas de CalDAV : la synchro passe par le journal Syncthing, comme les contacts.
+- Synchroniseur Agenda : une opération par série d'événements (objet `pimsync-event-*`, charge utile iCalendar). Champs : titre, lieu, description, début/fin, journée entière, fuseau horaire, répétition (RRULE), occurrences retirées (EXDATE), occurrences modifiées ou annulées, rappels, disponibilité, statut. Tout le calendrier PIMSync est synchronisé (pas de limite `pimsync-test-*`). Non pris en charge : invités, RDATE, couleur par événement.
+- Conflits d'agenda : mêmes règles et même écran que pour les contacts (comparaison champ par champ), notification commune.
+- Nouvel onglet **Agenda** : état, nombre d'événements et de conflits, Synchroniser / Activer l'agenda, Déplacer vers PIMSync (depuis un autre agenda, copie ou déplacement), Nouvel événement, Importer un .ics (aussi par « Ouvrir avec » ou « Partager »), Exporter en .ics.
+- Export .ics : tous les agendas (par défaut) ou agenda PIMSync seul ; l'export automatique suit la période et le dossier de l'export .vcf et écrit `PIMSync-agenda-<appareil>.ics`.
+- Le compte s'appelle désormais « PIMSync » (au lieu de « PIMSync — contacts de test »).
+- 6 tests du codec iCalendar. Compilation de l'app vérifiée hors Android Studio et tests de l'app passés en local (22) ; l'APK reste à compiler par la CI. Inclut tout le travail Contacts non publié (PR 1 et 2).
+
 ## Nouvel écran principal et export .vcf (11 décembre 2026, non publié, à valider)
 
 - Écran principal refait (proposition A validée par Greg) : trois onglets **Accueil**, **Journal**, **Réglages**.

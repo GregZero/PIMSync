@@ -15,6 +15,19 @@ object PimSyncSchedule {
         })
     }
 
+    /** Synchro de l'agenda PIMSync, si l'utilisateur l'a activé. */
+    fun requestCalendarNow(context: android.content.Context) {
+        if (context.getSharedPreferences("pimsync-prototype", android.content.Context.MODE_PRIVATE)
+                .getBoolean(PimSyncCalendar.PREFERENCE_ENABLED, false)) PimSyncCalendar.requestSync()
+    }
+
+    fun enableCalendarPeriodic() {
+        try {
+            ContentResolver.addPeriodicSync(PimSyncAccount.account(), android.provider.CalendarContract.AUTHORITY, Bundle.EMPTY, PERIOD_SECONDS)
+        } catch (_: Exception) {
+        }
+    }
+
     /** Safe to call again: Android keeps a single periodic synchronisation for the same account and period. */
     fun enablePeriodic() {
         try {

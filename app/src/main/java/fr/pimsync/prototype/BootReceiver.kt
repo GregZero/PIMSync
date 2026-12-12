@@ -11,9 +11,12 @@ import android.content.Intent
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-        val enabled = context.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE)
-            .getBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, false)
-        if (!enabled) return
+        val preferences = context.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE)
+        if (preferences.getBoolean(PimSyncCalendar.PREFERENCE_ENABLED, false)) {
+            PimSyncSchedule.enableCalendarPeriodic()
+            PimSyncCalendar.requestSync()
+        }
+        if (!preferences.getBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, false)) return
         PimSyncSchedule.enablePeriodic()
         PimSyncSchedule.requestNow()
     }

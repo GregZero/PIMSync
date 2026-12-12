@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="pimsync_contacts_account">PIMSync — contacts de test</string>
+    <string name="pimsync_contacts_account">PIMSync</string>
     <string name="shortcut_sync_short">Synchroniser</string>
     <string name="shortcut_sync_long">Synchroniser les contacts</string>
     <string name="shortcut_move_short">Déplacer</string>
