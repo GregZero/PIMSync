@@ -126,6 +126,10 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
         }
         PimSyncCalendar.ourCalendars(context, account).forEach { (id, name) ->
             val defId = PimSyncCalendar.defIdOf(name)
+            // Agenda devenu privé ailleurs : on garde les modifications pas encore envoyées jusqu'à la saisie du mot de passe.
+            val def = defs[defId]
+            if (def != null && def.isPrivate && CalendarSettings.key(context, def.objectId) == null &&
+                CalendarSettings.mode(context, def.objectId) != CalendarMode.HIDDEN && PimSyncCalendar.hasPendingChanges(context, id)) return@forEach
             if (name != PimSyncCalendar.BIRTHDAYS_NAME && (defId == null || defId !in shown)) PimSyncCalendar.deleteCalendar(context, id, account)
         }
         return shown

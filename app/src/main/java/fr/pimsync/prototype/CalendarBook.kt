@@ -16,7 +16,11 @@ data class CalendarDef(val objectId: String, val name: String, val color: Int, v
 }
 
 /** Ce que fait cet appareil d'un agenda : réglage local, jamais synchronisé. */
-enum class CalendarMode(val label: String) { EDITABLE("modifiable"), READ_ONLY("lecture seule"), HIDDEN("masqué") }
+enum class CalendarMode(val label: String, val explanation: String) {
+    EDITABLE("modifiable", "Tu peux ajouter et changer des événements"),
+    READ_ONLY("lecture seule", "Tu vois les événements sans pouvoir les changer"),
+    HIDDEN("masqué", "L’agenda n’apparaît pas sur ce téléphone")
+}
 
 object CalendarDefs {
     const val PREFIX = "pimsync-calendar-"
@@ -96,6 +100,12 @@ object EventPayload {
     fun wrap(calendarId: String, series: PimEventSeries, key: ByteArray?, stampMillis: Long = System.currentTimeMillis()): String {
         val ics = ICalendarCodec.encode(series, stampMillis, calendarId)
         return if (key == null) ics else ENC + calendarId + ":" + CalendarCrypto.encrypt(key, ics)
+    }
+
+    /** Chiffre telle quelle une charge utile en clair (mot de passe ajouté après la création de l'agenda). */
+    fun encryptClear(payload: String, key: ByteArray): String {
+        require(!isEncrypted(payload)) { "Événement déjà chiffré" }
+        return ENC + calendarOf(payload) + ":" + CalendarCrypto.encrypt(key, payload)
     }
 
     fun isEncrypted(payload: String) = payload.startsWith(ENC)

@@ -1,6 +1,7 @@
 package fr.pimsync.prototype
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -8,6 +9,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.Switch
 import android.widget.TextView
 
 /** Petits éléments d'interface partagés (cartes, boutons, lignes d'action), sans dépendance externe. */
@@ -20,6 +22,7 @@ object UiKit {
     val MUTED = Color.parseColor("#565B66")
     val OK = Color.parseColor("#1E8A4C")
     val WARN = Color.parseColor("#B4500C")
+    val DANGER = Color.parseColor("#C0322B")
     val WARN_BG = Color.parseColor("#FFF1E6")
     val WARN_BORDER = Color.parseColor("#F4C79F")
     val WARN_TEXT = Color.parseColor("#6B2E00")
@@ -80,8 +83,36 @@ object UiKit {
         setOnClickListener { action() }
     }
 
-    /** Ligne cliquable : titre, sous-titre, chevron. */
-    fun Context.actionRow(title: String, subtitle: String, action: () -> Unit) = LinearLayout(this).apply {
+    /** Couleur d'accent quand l'élément est coché, gris sinon. */
+    fun checkedTint(unchecked: Int = MUTED) = ColorStateList(
+        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(ACCENT, unchecked)
+    )
+
+    /** Ligne avec interrupteur ; toute la ligne est cliquable. */
+    fun Context.switchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(CARD, 14, BORDER)
+        minimumHeight = dp(64)
+        setPadding(dp(16), dp(10), dp(14), dp(10))
+        val toggle = Switch(context).apply {
+            isChecked = checked
+            contentDescription = title
+            thumbTintList = checkedTint(Color.parseColor("#FAFAFA"))
+            trackTintList = checkedTint()
+            setOnCheckedChangeListener { _, on -> onChange(on) }
+        }
+        setOnClickListener { toggle.toggle() }
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(title, 16f, bold = true))
+            addView(text(subtitle, 13f, MUTED))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(12) })
+        addView(toggle)
+    }
+
+    /** Ligne cliquable : titre, sous-titre, chevron. [subtitleView] permet de mettre à jour la valeur affichée. */
+    fun Context.actionRow(title: String, subtitle: String, subtitleView: TextView = text(subtitle, 13f, MUTED), action: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         background = rounded(CARD, 14, BORDER)
@@ -89,12 +120,12 @@ object UiKit {
         setPadding(dp(16), dp(10), dp(14), dp(10))
         isClickable = true
         isFocusable = true
-        contentDescription = "$title. $subtitle"
+        if (subtitle.isNotEmpty()) contentDescription = "$title. $subtitle"
         setOnClickListener { action() }
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(text(title, 16f, bold = true))
-            addView(text(subtitle, 13f, MUTED))
+            addView(subtitleView)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(text("›", 24f, MUTED))
     }

@@ -56,7 +56,7 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
             val conflictCount = inspections.count { it.state is ObjectState.Conflict }
             val contactCount = countAccountContacts(account)
             val conflictNotice = if (conflictCount > 0) {
-                " ATTENTION : $conflictCount conflit(s) de contact à résoudre (bandeau « conflits à régler » de l’accueil)."
+                " ATTENTION : $conflictCount conflit(s) de contact à résoudre (bandeau « conflits à régler » de l’onglet Contact)."
             } else {
                 ""
             }

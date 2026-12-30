@@ -21,7 +21,7 @@ import java.util.Date
 object CalendarImport {
     /** Ajoute les séries ; ignore celles dont l'UID existe déjà dans PIMSync (réimport du même fichier). Bloquant. */
     fun addSeries(context: Context, all: List<PimEventSeries>): Pair<Int, Int> {
-        val calendarId = PimSyncCalendar.ensureCalendar(context)
+        val calendarId = PimSyncCalendar.importTarget(context)
         val known = mutableSetOf<String>()
         context.contentResolver.query(Events.CONTENT_URI, arrayOf(Events.UID_2445),
             "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = 0", arrayOf(calendarId.toString()), null
@@ -104,7 +104,7 @@ object CalendarImport {
             var copied = 0
             var removed = 0
             val failures = mutableListOf<String>()
-            val calendarId = PimSyncCalendar.ensureCalendar(activity)
+            val calendarId = PimSyncCalendar.importTarget(activity)
             for (event in selected) {
                 try {
                     PimSyncCalendar.writeSeries(activity, calendarId, null, PimSyncCalendar.readSeries(activity, event.id), null, null)

@@ -11,6 +11,8 @@
 
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="PIMSync Prototype"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
@@ -28,6 +30,10 @@
             android:name=".ContactMoveActivity"
             android:exported="true"
             android:label="Déplacer vers PIMSync" />
+        <activity
+            android:name=".CalendarManagerActivity"
+            android:exported="false"
+            android:label="Agendas" />
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

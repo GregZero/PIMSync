@@ -64,6 +64,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 | 8 | Lever la limite `pimsync-test-*` pour de vrais contacts | À faire |
 | 9 | Étendre aux événements iCalendar, puis aux tâches | Agenda codé le 11 décembre sur `claude/project-thread-8hzni1` (calendrier PIMSync, synchro du journal, onglet Agenda, import/déplacement/export .ics), pas encore publié ; tâches à faire |
 | 9 bis | Plusieurs agendas, mode par appareil, agenda privé chiffré, anniversaires (version 0.2) | Codé le 12 décembre sur `claude/project-thread-8hzni1`, à valider |
+| 9 ter | Interface : onglet Contact, écran des agendas, réglages regroupés, fréquence de synchro, mot de passe après création, icône | Codé le 30 décembre sur `claude/project-thread-s1eapr` (au-dessus de la PR 3), à valider |
 | 10 | Chiffrement au repos des fichiers du journal | À décider |
 | — | CI : le workflow n’exécute que les tests du moteur ; ajouter les tests du codec vCard (`:app:testDebugUnitTest`, sans bloquer l’APK) | À faire |
 

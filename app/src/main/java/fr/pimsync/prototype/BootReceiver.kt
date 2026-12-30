@@ -12,12 +12,11 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         val preferences = context.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE)
-        if (preferences.getBoolean(PimSyncCalendar.PREFERENCE_ENABLED, false)) {
-            PimSyncSchedule.enableCalendarPeriodic()
-            PimSyncCalendar.requestSync()
-        }
+        PimSyncSchedule.applyPeriod(context)
+        // Fréquence « Manuelle » : rien ne part sans action de l'utilisateur.
+        if (PimSyncSchedule.periodMinutes(context) == PimSyncSchedule.MANUAL) return
+        PimSyncSchedule.requestCalendarNow(context)
         if (!preferences.getBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, false)) return
-        PimSyncSchedule.enablePeriodic()
         PimSyncSchedule.requestNow()
     }
 }

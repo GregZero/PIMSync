@@ -72,9 +72,25 @@ object PimSyncCalendar {
     /** Calendrier Android de l'agenda par défaut, s'il existe sur cet appareil. */
     fun findCalendar(context: Context, account: Account = PimSyncAccount.account()): Long? = findNamed(context, CALENDAR_NAME, account)
 
-    /** Crée l'agenda par défaut « PIMSync » au premier appel (cible de l'import et du déplacement). */
+    /** Crée l'agenda par défaut « PIMSync » au premier appel. */
     fun ensureCalendar(context: Context, account: Account = PimSyncAccount.account()): Long =
         findCalendar(context, account) ?: ensureNamed(context, CALENDAR_NAME, "PIMSync", CalendarDefs.DEFAULT_COLOR, false, account)
+
+    /**
+     * Cible de l'import et du déplacement. Refusée si l'agenda n'est pas modifiable ici : la synchro
+     * retirerait les événements avant de les envoyer, et un déplacement aurait déjà supprimé l'original.
+     */
+    fun importTarget(context: Context): Long {
+        check(CalendarSettings.mode(context, CalendarDefs.DEFAULT_ID) == CalendarMode.EDITABLE) {
+            "l’agenda « PIMSync » est masqué ou en lecture seule sur ce téléphone. Rends-le modifiable dans Gérer les agendas."
+        }
+        return ensureCalendar(context)
+    }
+
+    /** Des modifications locales de ce calendrier attendent-elles la prochaine synchro ? */
+    fun hasPendingChanges(context: Context, calendarId: Long): Boolean = context.contentResolver.query(
+        Events.CONTENT_URI, arrayOf(Events._ID), "${Events.CALENDAR_ID} = ? AND ${Events.DIRTY} = 1", arrayOf(calendarId.toString()), null
+    )?.use { it.count > 0 } ?: false
 
     /** Crée ou met à jour un calendrier Android du compte PIMSync (nom affiché, couleur, droits). */
     fun ensureNamed(context: Context, name: String, displayName: String, color: Int, readOnly: Boolean, account: Account = PimSyncAccount.account()): Long {

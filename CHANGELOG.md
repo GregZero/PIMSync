@@ -4,6 +4,17 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
+## Interface et réglages (30 décembre 2026, non publié, à valider)
+
+- L'onglet **Accueil** s'appelle **Contact** ; son compteur et son bandeau de conflits ne concernent plus que les contacts (ceux de l'agenda sont dans l'onglet Agenda).
+- La version est affichée en haut, à côté de PIMSync.
+- **Gérer les agendas** devient un écran complet : liste avec couleur et état en clair, page par agenda (nom, pastilles de couleur, droits expliqués sur ce téléphone, mot de passe, suppression). **Afficher les anniversaires** est un interrupteur ; l'accès aux contacts est demandé au besoin.
+- **Mot de passe après création** : un agenda existant (sauf « PIMSync », cible des imports) peut devenir privé. Ses événements sont réécrits chiffrés ; les anciennes versions en clair restent dans l'historique du journal. Refusé tant qu'il reste des conflits ou des modifications locales non envoyées.
+- **Fréquence de synchronisation** réglable par téléphone, commune aux contacts et aux agendas : 15 ou 30 minutes, 1 h, 6 h, une fois par jour, ou manuelle.
+- **Réglages** regroupés : Toutes les synchros, Contact, Agenda, Diagnostic. Le contenu des exports se choisit avec des interrupteurs.
+- **Icône** de l'application : le nom PIMSync entre deux flèches (adaptative, avec version monochrome pour les icônes à thème).
+- Correctif : importer ou déplacer des événements est refusé si l'agenda « PIMSync » est masqué ou en lecture seule ici ; la synchro les aurait retirés sans les envoyer, alors qu'un déplacement avait déjà supprimé l'original.
+
 ## Version 0.2 : plusieurs agendas, agendas privés, anniversaires (12 décembre 2026, non publié, à valider)
 
 - Numérotation : l'APK passe en `0.2.N` (`PIMSync-0.2.N.apk`, pré-versions `v0.2.N`).
