@@ -8,7 +8,7 @@ import java.io.OutputStream
 /**
  * Export des contacts en un seul fichier .vcf (vCard 3.0) : compte PIMSync seul, ou tous les comptes
  * (Google, SIM, téléphone…) au choix de l'utilisateur, en lecture seule.
- * Les photos ne sont pas exportées : le codec ne les gère pas encore.
+ * Les photos sont comprises, réduites à la taille gardée par PIMSync ([ContactPhoto]).
  * Sert à l'export manuel ; la sauvegarde ([Backup]) range chaque compte à part.
  */
 object ContactExport {

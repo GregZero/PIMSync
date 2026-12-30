@@ -1,6 +1,7 @@
 package fr.pimsync.prototype
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -19,10 +20,12 @@ import java.util.concurrent.Executors
 
 /** Reads immutable records from every device journal and appends only to this device's journal. */
 class SafOperationStore(
-    private val contentResolver: ContentResolver,
+    context: Context,
     private val selectedRoot: DocumentFile,
     private val ownDeviceId: String
 ) : OperationStore {
+    private val contentResolver: ContentResolver = context.contentResolver
+    private val index = JournalIndex.of(context)
 
     /** Une ligne du dossier, obtenue en une seule requête pour tous les fichiers (DocumentFile en fait une par propriété). */
     private class Entry(val uri: Uri, val name: String, val isDirectory: Boolean, val modifiedAtMillis: Long, val size: Long)
@@ -51,6 +54,8 @@ class SafOperationStore(
             val journal = child(device.uri, "operations") ?: return@flatMap emptyList()
             children(journal.uri).filter { !it.isDirectory && isOperationFile(it.name) }.map { "${device.name}/${it.name}" to it }
         }
+        index.load { uri, modified, size, operation -> memory.putIfAbsent(uri, Known(modified, size, operation)) }
+        val learned = mutableListOf<JournalIndex.Entry>()
         val texts = readTexts(files.map { it.second }.filter { cached(it) == null })
         for ((path, file) in files) {
             val known = cached(file)
@@ -80,22 +85,27 @@ class SafOperationStore(
             }
             try {
                 val operation = OperationJson.decode(json)
-                remember(file, operation)
+                if (remember(file, operation)) learned += JournalIndex.Entry(file.uri, file.modifiedAtMillis, file.size, text)
                 operations += operation
             } catch (_: Exception) {
                 setAside(path, file, newerSchema = json.optInt("schemaVersion", 0) > Operation.CURRENT_SCHEMA_VERSION)
             }
         }
 
+        index.save(learned)
         return OperationReadResult(operations, invalid.distinct(), ignored.distinct(), quarantined.distinct())
     }
 
+    /** Dossier de ce téléphone et noms déjà présents, demandés une seule fois pour une série d'écritures. */
+    private val journal: Uri by lazy {
+        listOf("PIMSync", "devices", ownDeviceId, "operations").fold(selectedRoot.uri) { parent, name -> ensureDirectory(parent, name) }
+    }
+    private val ownNames: MutableSet<String> by lazy { children(journal).mapTo(mutableSetOf()) { it.name } }
+
     override fun append(operation: Operation) {
         check(operation.deviceId == ownDeviceId) { "A device may only append to its own journal" }
-        val journal = listOf("PIMSync", "devices", ownDeviceId, "operations")
-            .fold(selectedRoot.uri) { parent, name -> ensureDirectory(parent, name) }
         val fileName = "op-${operation.operationId}.json"
-        check(child(journal, fileName) == null) { "Operation ${operation.operationId} already exists" }
+        check(ownNames.add(fileName)) { "Operation ${operation.operationId} already exists" }
         val file = DocumentsContract.createDocument(contentResolver, journal, "application/json", fileName)
             ?: error("Le fournisseur SAF n’a pas créé le fichier d’opération")
         val json = OperationJson.encode(operation).toString()
@@ -172,8 +182,10 @@ class SafOperationStore(
         private fun cached(file: Entry): Operation? = memory[file.uri]
             ?.takeIf { it.modifiedAtMillis == file.modifiedAtMillis && it.size == file.size }?.operation
 
-        private fun remember(file: Entry, operation: Operation) {
-            if (file.modifiedAtMillis > 0L && file.size >= 0L) memory[file.uri] = Known(file.modifiedAtMillis, file.size, operation)
+        private fun remember(file: Entry, operation: Operation): Boolean {
+            if (file.modifiedAtMillis <= 0L || file.size < 0L) return false
+            memory[file.uri] = Known(file.modifiedAtMillis, file.size, operation)
+            return true
         }
     }
 }

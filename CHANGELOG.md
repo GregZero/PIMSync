@@ -4,6 +4,21 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
+## Version 0.3 : fiabilité et vrais contacts (30 décembre 2026, non publié, à valider)
+
+- **Adresses** : la rue arrivait comme boîte postale sur l'autre téléphone. C'est corrigé, et les adresses déjà décalées sont remises en ordre à la première synchro.
+- **Photos** : synchronisées (400 pixels au plus, environ 60 Ko au maximum) et comprises dans l'export .vcf et la sauvegarde. Une photo inchangée n'est pas recompressée.
+- **Champs gardés** : surnom, relations, messagerie, SIP, autres dates, organisations supplémentaires, types précis de numéro (télécopie, principal…), libellé d'adresse. Une fiche sans nom reste sans nom.
+- **Conflits** : bouton **Combiner…** pour choisir champ par champ, avec une proposition déjà cochée ; « Tout garder » réunit les numéros, adresses, notes…
+- **Rapidité** : le journal est lu une seule fois par synchro, et un index évite de rouvrir les fichiers après un redémarrage de l'appli. Essai hors téléphone avec 400 contacts : aucun fichier rouvert.
+- **Fiabilité** : une seule écriture à la fois dans l'appli ; une fiche modifiée pendant la synchro n'est plus écrasée ; marquer un favori ne crée plus de nouvelle version.
+- **Première synchro après la mise à jour** : rien n'est supprimé. Chaque téléphone envoie les photos et les champs qu'il est seul à posséder. Une modification faite sur l'autre téléphone et pas encore synchronisée peut donner un conflit, à combiner.
+- **Téléphone resté sur l'ancienne version** : il continue de synchroniser, sans afficher les photos, et ses modifications ne les effacent pas ailleurs.
+- Numérotation : l'APK passe en `0.3.N` (`PIMSync-0.3.N.apk`, pré-versions `v0.3.N`).
+- La limite `pimsync-test-*` n'était qu'un préfixe interne : toute fiche du compte PIMSync était déjà partagée. Les textes « de test » sont retirés. Les contacts Google, SIM et téléphone n'entrent dans PIMSync que si on les y déplace.
+- Non synchronisés : favoris, sonnerie, numéro par défaut, prononciation du nom.
+- 18 tests ajoutés (moteur et fiches).
+
 ## Choix du contenu de la sauvegarde et de la restauration (30 décembre 2026, APK 0.2.56, à valider)
 
 - **Contenu de la sauvegarde** : une fenêtre à cases à cocher (contacts PIMSync, agendas PIMSync, réglages, puis chaque autre compte et chaque autre agenda), valable pour la sauvegarde automatique et pour « Sauvegarder maintenant ». Tout est coché au départ.

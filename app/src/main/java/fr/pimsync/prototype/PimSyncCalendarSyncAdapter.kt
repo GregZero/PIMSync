@@ -15,9 +15,11 @@ import android.provider.CalendarContract.Events
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import fr.pimsync.engine.ConflictHeads
+import fr.pimsync.engine.JournalLock
 import fr.pimsync.engine.ObjectInspection
 import fr.pimsync.engine.ObjectState
 import fr.pimsync.engine.PimSyncEngine
+import fr.pimsync.engine.SnapshotStore
 import fr.pimsync.engine.VersionVector
 import org.json.JSONObject
 import java.io.IOException
@@ -31,7 +33,7 @@ import java.util.UUID
 class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreadedSyncAdapter(context, true, false) {
     override fun onPerformSync(account: Account, extras: Bundle, authority: String, provider: ContentProviderClient, syncResult: SyncResult) =
         Busy.sync(authority, "Synchronisation de l’agenda…") {
-            synchronize(account, syncResult)
+            JournalLock.write { synchronize(account, syncResult) }
             PimSyncSchedule.noteRun(context, authority, extras)
         }
 
@@ -46,7 +48,7 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
             val root = DocumentFile.fromTreeUri(context, treeUri)?.takeIf { it.canRead() && it.canWrite() }
                 ?: throw IOException("Le dossier PIMSync partagé n’est pas accessible.")
             val deviceId = DeviceIdentity.current(context, preferences)
-            val store = SafOperationStore(context.contentResolver, root, deviceId)
+            val store = SnapshotStore(SafOperationStore(context, root, deviceId))
             val journalRead = store.readAll()
             check(journalRead.invalidRecords.isEmpty()) {
                 "Le journal contient un fichier incomplet ou écrit par une version plus récente de PIMSync. " +
@@ -249,8 +251,17 @@ class PimSyncCalendarSyncService : Service() {
 
 /** Objets du journal que PIMSync synchronise, contacts et agenda confondus. */
 object PimSyncObjects {
-    fun isSynced(objectId: String) = objectId.startsWith(PimSyncContactsSyncAdapter.TEST_CONTACT_PREFIX) ||
-        objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)
+    /**
+     * Préfixe historique des contacts, gardé à l'écriture : un téléphone resté sur une ancienne version ignore les autres.
+     * Il ne limite rien, toute fiche du compte PIMSync le reçoit.
+     */
+    const val CONTACT_PREFIX = "pimsync-test-"
+    /** Déjà lu ici, pour pouvoir l'écrire quand plus aucun téléphone n'aura d'ancienne version. */
+    private const val NEXT_CONTACT_PREFIX = "pimsync-contact-"
+
+    fun isContact(objectId: String) = objectId.startsWith(CONTACT_PREFIX) || objectId.startsWith(NEXT_CONTACT_PREFIX)
+
+    fun isSynced(objectId: String) = isContact(objectId) || objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)
 
     fun conflictIds(all: List<fr.pimsync.engine.ObjectInspection>): Set<String> =
         all.filter { isSynced(it.objectId) && it.state is ObjectState.Conflict }.map { it.objectId }.toSet()

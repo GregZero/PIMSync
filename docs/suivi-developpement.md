@@ -6,7 +6,7 @@ Ce document est la référence de l’avancement. Il est mis à jour à chaque l
 
 ## Résumé
 
-PIMSync synchronise des contacts entre téléphones Android sans serveur : chaque téléphone écrit des opérations immuables dans son propre dossier, Syncthing-Fork réplique le dossier, et un synchroniseur relie le journal au compte Android **PIMSync**. Le périmètre actuel est limité aux objets `pimsync-test-*`. La détection et la résolution des conflits de contacts fonctionnent ; la livraison du 16 novembre (APK 0.1.34) ajoute la fiabilité, la synchronisation régulière et les notifications ; elle reste à valider sur les téléphones.
+PIMSync synchronise des contacts entre téléphones Android sans serveur : chaque téléphone écrit des opérations immuables dans son propre dossier, Syncthing-Fork réplique le dossier, et un synchroniseur relie le journal au compte Android **PIMSync**. Toutes les fiches du compte PIMSync sont synchronisées ; les autres comptes n'y entrent que par le déplacement ou l'import. La détection et la résolution des conflits de contacts fonctionnent ; la livraison du 16 novembre (APK 0.1.34) ajoute la fiabilité, la synchronisation régulière et les notifications ; elle reste à valider sur les téléphones.
 
 ## Validé sur deux téléphones
 
@@ -38,6 +38,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - **30 décembre 2026** — APK 0.2.50 : ajouter un mot de passe à un agenda existant échoue (permission manquante, corrigé dans la 0.2.52, à valider). Réglée sur 15 minutes, la synchro automatique affichait 22 minutes : Android traite 15 minutes comme un minimum et exige une connexion réseau pour lancer ces synchros. Son fonctionnement réel sur le téléphone reste à constater.
 - **30 décembre 2026** — APK 0.2.52 : ajout d’un mot de passe sur l’agenda existant « Club ciné » essayé par Greg, réussi. Demandes : pouvoir retirer un mot de passe, clarifier « Oublier » et les droits (codé, à valider).
 - **30 décembre 2026** — APK 0.2.54 : « tout semble ok » (Greg), sans détail par fonction. Demande : choisir par cases à cocher ce qui est sauvegardé et restauré (codé, à valider).
+- **30 décembre 2026** — Lot 0.3 essayé hors téléphone avec deux téléphones simulés (faux fournisseur Contacts, dont un avec l'ancien code) : mise à jour, versions mélangées, photo, modification pendant la synchro, fusion, déplacement depuis Google, 400 contacts. Défaut confirmé dans l'ancien code : la rue arrivait comme boîte postale sur l'autre téléphone. Reste à essayer sur de vrais téléphones.
 
 ## Décisions
 
@@ -60,12 +61,12 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 | 2 bis | Importer ou déplacer des contacts Google, SIM ou .vcf vers PIMSync (l’appli Contacts ne le permet pas vers un compte tiers) | Codé le 8 décembre sur `claude/project-thread-83b2rg`, pas encore publié |
 | 2 ter | Conflits : afficher les champs différents au moment du choix ; accueil avec résumé de configuration ; sync au redémarrage ; exemption de veille | Codé le 8 décembre (PR 1), pas encore publié |
 | 2 quater | Nouvel écran principal à onglets (proposition A), écran « Déplacer vers PIMSync », export .vcf manuel et automatique, raccourcis de l'icône | Codé le 11 décembre sur `claude/project-thread-cl99tp` (au-dessus de la PR 1), pas encore publié |
-| 3 | Adresses : corriger le décalage rue / boîte postale / quartier dans le mappage Android | À faire (à vérifier avec une adresse sur deux téléphones) |
-| 4 | Photos des contacts : les prendre en charge dans le codec et ne plus les effacer | À faire |
-| 5 | Lectures SAF : lire le journal une fois par synchronisation et garder un index | Partiel le 30 décembre : mémoire tant que l’appli tourne ; index conservé entre deux ouvertures à faire |
-| 6 | Verrou entre la synchronisation automatique et les écrans | À faire |
-| 7 | Fusion champ par champ dans l’écran de conflit | À faire |
-| 8 | Lever la limite `pimsync-test-*` pour de vrais contacts | À faire |
+| 3 | Adresses : corriger le décalage rue / boîte postale / quartier dans le mappage Android | Codé le 30 décembre sur `claude/project-thread-dpt0nd`, à valider : lecture corrigée, adresses déjà décalées remises en ordre |
+| 4 | Photos des contacts : les prendre en charge dans le codec et ne plus les effacer | Codé le 30 décembre, à valider : 400 pixels au plus ; surnom, relations, messagerie, autres dates et types de numéro aussi gardés |
+| 5 | Lectures SAF : lire le journal une fois par synchronisation et garder un index | Codé le 30 décembre, à valider : une lecture par synchro, index gardé entre deux ouvertures |
+| 6 | Verrou entre la synchronisation automatique et les écrans | Codé le 30 décembre, à valider (`JournalLock`) ; une fiche modifiée pendant la synchro n'est plus écrasée |
+| 7 | Fusion champ par champ dans l’écran de conflit | Codé le 30 décembre, à valider (bouton « Combiner… ») |
+| 8 | Lever la limite `pimsync-test-*` pour de vrais contacts | Codé le 30 décembre, à valider. Ce n'était qu'un préfixe interne, donné à toute fiche du compte PIMSync ; il est gardé à l'écriture pour les anciennes versions, `pimsync-contact-*` est déjà lu |
 | 9 | Étendre aux événements iCalendar, puis aux tâches | Agenda codé le 11 décembre sur `claude/project-thread-8hzni1` (calendrier PIMSync, synchro du journal, onglet Agenda, import/déplacement/export .ics), pas encore publié ; tâches à faire |
 | 9 bis | Plusieurs agendas, mode par appareil, agenda privé chiffré, anniversaires (version 0.2) | Codé le 12 décembre sur `claude/project-thread-8hzni1`, à valider |
 | 9 ter | Interface : onglet Contact, écran des agendas, réglages regroupés, fréquence de synchro, mot de passe après création, icône | Codé le 30 décembre sur `claude/project-thread-s1eapr` (au-dessus de la PR 3), à valider |

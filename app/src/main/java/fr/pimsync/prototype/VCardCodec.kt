@@ -16,8 +16,17 @@ data class PimContactCard(
     val birthday: String = "",
     val notes: List<String> = emptyList(),
     val websites: List<PimLabeledValue> = emptyList(),
-    val categories: List<String> = emptyList()
+    val categories: List<String> = emptyList(),
+    /** Image JPEG encodée en base64, vide sans photo. */
+    val photo: String = "",
+    val extras: List<PimExtraRow> = emptyList()
 )
+
+/**
+ * Ligne de la fiche sans équivalent simple en vCard 3.0 (surnom, relation, messagerie, autre date…), gardée telle
+ * qu'Android la range : type de donnée et colonnes DATA1 à DATA10.
+ */
+data class PimExtraRow(val mimeType: String, val columns: Map<Int, String>)
 
 data class PimStructuredName(
     val family: String = "",
@@ -27,7 +36,8 @@ data class PimStructuredName(
     val suffix: String = ""
 )
 
-data class PimLabeledValue(val value: String, val type: String = "other", val label: String = "")
+/** [androidType] : type Android précis (télécopie, principal…) quand [type] ne sait dire que « other ». */
+data class PimLabeledValue(val value: String, val type: String = "other", val label: String = "", val androidType: Int? = null)
 
 data class PimPostalAddress(
     val type: String = "other",
@@ -46,9 +56,30 @@ data class PimPostalAddress(
 }
 
 object VCardCodec {
+    /** Écrit depuis la version 0.3 : adresses dans le bon ordre, photo et champs supplémentaires présents s'ils existent. */
+    private const val FORMAT_LINE = "X-PIMSYNC-FORMAT"
+    private const val NO_NAME = "X-PIMSYNC-NO-NAME"
+    private const val EXTRA = "X-PIMSYNC-DATA"
+    private const val ANDROID_TYPE = "X-PIMSYNC-TYPE"
+    private const val EXTRA_COLUMNS = 10
+
+    /** Lignes supplémentaires acceptées : le journal ne doit pas pouvoir écrire n'importe quel type de donnée dans Contacts. */
+    val EXTRA_TYPES = setOf(
+        "vnd.android.cursor.item/nickname", "vnd.android.cursor.item/im", "vnd.android.cursor.item/relation",
+        "vnd.android.cursor.item/contact_event", "vnd.android.cursor.item/sip_address", "vnd.android.cursor.item/organization"
+    )
+
+    /** Vrai pour une fiche écrite par une version de PIMSync antérieure à la 0.3. */
+    fun isLegacy(payload: String): Boolean = !payload.contains("\n$FORMAT_LINE:")
+
     fun encode(card: PimContactCard): String = buildString {
         append("BEGIN:VCARD\r\nVERSION:3.0\r\n")
-        append("FN:${escape(card.displayName.ifBlank { "Contact sans nom" })}\r\n")
+        append("$FORMAT_LINE:2\r\n")
+        // FN est obligatoire en vCard : une fiche sans nom (société, numéro seul) y met ce qui l'identifie.
+        val fallback = listOf(card.organization, card.phones.firstOrNull().orEmpty(), card.typedPhones.firstOrNull()?.value.orEmpty(),
+            card.emails.firstOrNull().orEmpty(), "Contact sans nom").first(String::isNotBlank)
+        append("FN:${escape(card.displayName.ifBlank { fallback })}\r\n")
+        if (card.displayName.isBlank()) append("$NO_NAME:1\r\n")
         val name = card.name
         if (listOf(name.family, name.given, name.additional, name.prefix, name.suffix).any(String::isNotBlank)) {
             append("N:${listOf(name.family, name.given, name.additional, name.prefix, name.suffix).joinToString(";") { escape(it) }}\r\n")
@@ -61,11 +92,12 @@ object VCardCodec {
         val emailValues = card.typedEmails.ifEmpty { card.emails.map { PimLabeledValue(it) } }
         emailValues.forEach { append(labeledLine("EMAIL", it)) }
         card.addresses.forEach { address ->
-            append("ADR;TYPE=${parameter(address.type)}:")
+            append("ADR;TYPE=${parameter(address.type)}")
+            if (address.label.isNotBlank()) append(";X-ABLABEL=\"${quoteParameter(address.label)}\"")
+            append(":")
             append(listOf(address.poBox, address.extended, address.street, address.city, address.region, address.postcode, address.country)
                 .joinToString(";") { escape(it) })
             append("\r\n")
-            if (address.label.isNotBlank()) append("LABEL;TYPE=${parameter(address.type)}:${escape(address.label)}\r\n")
         }
         if (card.organization.isNotBlank() || card.department.isNotBlank()) {
             append("ORG:${listOf(card.organization, card.department).joinToString(";") { escape(it) }}\r\n")
@@ -75,16 +107,24 @@ object VCardCodec {
         card.notes.forEach { append("NOTE:${escape(it)}\r\n") }
         card.websites.forEach { append(labeledLine("URL", it)) }
         if (card.categories.isNotEmpty()) append("CATEGORIES:${card.categories.joinToString(",") { escape(it) }}\r\n")
+        card.extras.filter { it.mimeType in EXTRA_TYPES }.forEach { extra ->
+            append("$EXTRA:${escape(extra.mimeType)};${(1..EXTRA_COLUMNS).joinToString(";") { escape(extra.columns[it].orEmpty()) }}\r\n")
+        }
+        if (card.photo.isNotEmpty()) {
+            append("PHOTO;ENCODING=b;TYPE=JPEG:\r\n")
+            card.photo.chunked(74).forEach { append(' ').append(it).append("\r\n") }
+        }
         append("END:VCARD\r\n")
     }
 
     fun decode(value: String): PimContactCard {
-        val lines = mutableListOf<String>()
+        val folded = mutableListOf<StringBuilder>()
         value.replace("\r\n", "\n").replace('\r', '\n').lineSequence().forEach { line ->
-            if ((line.startsWith(" ") || line.startsWith("\t")) && lines.isNotEmpty()) {
-                lines[lines.lastIndex] += line.drop(1)
-            } else if (line.isNotBlank()) lines += line
+            if ((line.startsWith(" ") || line.startsWith("\t")) && folded.isNotEmpty()) {
+                folded.last().append(line, 1, line.length)
+            } else if (line.isNotBlank()) folded += StringBuilder(line)
         }
+        val lines = folded.map(StringBuilder::toString)
         var displayName = ""
         var name = PimStructuredName()
         val phones = mutableListOf<PimLabeledValue>()
@@ -97,6 +137,9 @@ object VCardCodec {
         val notes = mutableListOf<String>()
         val websites = mutableListOf<PimLabeledValue>()
         val categories = mutableListOf<String>()
+        var photo = ""
+        var unnamed = false
+        val extras = mutableListOf<PimExtraRow>()
 
         for (line in lines) {
             val separator = indexOfUnquoted(line, ':')
@@ -121,8 +164,8 @@ object VCardCodec {
                     val parts = splitEscaped(raw, ';').map(::unescape)
                     name = PimStructuredName(parts.getOrElse(0) { "" }, parts.getOrElse(1) { "" }, parts.getOrElse(2) { "" }, parts.getOrElse(3) { "" }, parts.getOrElse(4) { "" })
                 }
-                "TEL" -> phones += PimLabeledValue(unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty())
-                "EMAIL" -> emails += PimLabeledValue(unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty())
+                "TEL" -> phones += PimLabeledValue(unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty(), params[ANDROID_TYPE]?.toIntOrNull())
+                "EMAIL" -> emails += PimLabeledValue(unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty(), params[ANDROID_TYPE]?.toIntOrNull())
                 "ADR" -> {
                     val p = splitEscaped(raw, ';').map(::unescape)
                     addresses += PimPostalAddress(
@@ -139,15 +182,24 @@ object VCardCodec {
                 "TITLE" -> jobTitle = unescape(raw)
                 "BDAY" -> birthday = unescape(raw)
                 "NOTE" -> notes += unescape(raw)
-                "URL" -> websites += PimLabeledValue(unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty())
+                "URL" -> websites += PimLabeledValue(unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty(), params[ANDROID_TYPE]?.toIntOrNull())
+                "PHOTO" -> if (photo.isEmpty()) photo = photoData(raw, params["ENCODING"])
+                NO_NAME -> unnamed = true
+                EXTRA -> {
+                    val p = splitEscaped(raw, ';').map(::unescape)
+                    if (p.first() in EXTRA_TYPES) {
+                        val columns = (1..EXTRA_COLUMNS).associateWith { p.getOrElse(it) { "" } }.filterValues(String::isNotEmpty)
+                        if (columns.isNotEmpty()) extras += PimExtraRow(p.first(), columns)
+                    }
+                }
                 "CATEGORIES" -> categories += splitEscaped(raw, ',').map(::unescape).filter(String::isNotBlank)
             }
         }
         return PimContactCard(
-            displayName = displayName,
+            displayName = if (unnamed) "" else displayName,
             phones = phones.map { it.value },
             emails = emails.map { it.value },
-            name = name,
+            name = if (unnamed) PimStructuredName() else name,
             typedPhones = phones,
             typedEmails = emails,
             addresses = addresses,
@@ -157,13 +209,26 @@ object VCardCodec {
             birthday = birthday,
             notes = notes,
             websites = websites,
-            categories = categories
+            categories = categories,
+            photo = photo,
+            extras = extras
         )
+    }
+
+    /** Photo en base64, sous la forme vCard 2.1, 3.0 ou 4.0 (« data: »). Une photo donnée par une adresse web est ignorée. */
+    private fun photoData(raw: String, encoding: String?): String {
+        val data = when {
+            raw.startsWith("data:", ignoreCase = true) -> raw.substringAfter("base64,", "")
+            encoding.equals("b", ignoreCase = true) || encoding.equals("BASE64", ignoreCase = true) -> raw
+            else -> ""
+        }
+        return data.filterNot(Char::isWhitespace).takeIf { text -> text.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' } }.orEmpty()
     }
 
     private fun labeledLine(property: String, value: PimLabeledValue): String = buildString {
         append("$property;TYPE=${parameter(value.type)}")
         if (value.label.isNotBlank()) append(";X-ABLABEL=\"${quoteParameter(value.label)}\"")
+        if (value.androidType != null) append(";$ANDROID_TYPE=${value.androidType}")
         append(":${escape(value.value)}\r\n")
     }
 

@@ -4,24 +4,34 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ContentResolver
 import android.content.Context
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
+import fr.pimsync.engine.Ancestry
 import fr.pimsync.engine.ComparableVersion
 import fr.pimsync.engine.ConflictComparison
+import fr.pimsync.engine.JournalLock
 import fr.pimsync.engine.ObjectState
 import fr.pimsync.engine.Operation
 import fr.pimsync.engine.OperationKind
 import fr.pimsync.engine.PimSyncEngine
+import fr.pimsync.engine.SnapshotStore
+import fr.pimsync.prototype.UiKit.dp
+import fr.pimsync.prototype.UiKit.text
 import java.text.DateFormat
 import java.util.Date
 
 /** Lists contact and calendar conflicts found in the PIMSync journal and lets the user choose which version to keep. */
 class ContactConflictsUi(private val activity: Activity) {
-    private data class Conflict(val objectId: String, val versions: List<Operation>)
+    private data class Conflict(val objectId: String, val versions: List<Operation>, val history: List<Operation>)
 
     private val preferences = activity.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE)
 
@@ -44,7 +54,7 @@ class ContactConflictsUi(private val activity: Activity) {
         engine.inspectAll()
             .filter { PimSyncObjects.isSynced(it.objectId) }
             .mapNotNull { inspection ->
-                (inspection.state as? ObjectState.Conflict)?.let { Conflict(inspection.objectId, it.concurrentOperations) }
+                (inspection.state as? ObjectState.Conflict)?.let { Conflict(inspection.objectId, it.concurrentOperations, inspection.history) }
             }
 
     private fun showList(conflicts: List<Conflict>) {
@@ -62,10 +72,12 @@ class ContactConflictsUi(private val activity: Activity) {
             setPadding(48, 24, 48, 24)
             setTextIsSelectable(true)
         }
-        AlertDialog.Builder(activity)
+        val builder = AlertDialog.Builder(activity)
+        if (cards(conflict).size > 1) builder.setNeutralButton("Combiner…") { _, _ -> showMerge(conflict) }
+        builder
             .setTitle(title(conflict))
             .setView(ScrollView(activity).apply { addView(text) })
-            .setPositiveButton("Choisir une version…") { _, _ -> showChoice(conflict) }
+            .setPositiveButton("Choisir…") { _, _ -> showChoice(conflict) }
             .setNegativeButton("Plus tard", null)
             .show()
     }
@@ -96,12 +108,80 @@ class ContactConflictsUi(private val activity: Activity) {
         AlertDialog.Builder(activity)
             .setTitle(if (deleting) "Supprimer cet élément ?" else "Confirmer ce choix ?")
             .setMessage(message)
-            .setPositiveButton(if (deleting) "Supprimer" else "Confirmer") { _, _ -> resolve(conflict, chosen) }
+            .setPositiveButton(if (deleting) "Supprimer" else "Confirmer") { _, _ ->
+                resolve(conflict, when {
+                    deleting -> null
+                    // Réécrite au format actuel, avec les corrections faites à la lecture.
+                    PimSyncObjects.isContact(chosen.objectId) -> VCardCodec.encode(ContactPayload.read(chosen, conflict.history))
+                    else -> chosen.payload.orEmpty()
+                })
+            }
             .setNegativeButton("Annuler", null)
             .show()
     }
 
-    private fun resolve(conflict: Conflict, chosen: Operation) {
+    /** Versions encore présentes d'un contact ; vide pour un événement d'agenda, qui se choisit en entier. */
+    private fun cards(conflict: Conflict): List<Pair<Operation, PimContactCard>> =
+        if (!PimSyncObjects.isContact(conflict.objectId)) emptyList()
+        else conflict.versions.filter { it.kind == OperationKind.UPSERT }.map { it to ContactPayload.read(it, conflict.history) }
+
+    /** Choix champ par champ : seuls les champs différents sont demandés, avec une proposition déjà cochée. */
+    private fun showMerge(conflict: Conflict) {
+        val versions = cards(conflict)
+        val contents = versions.map { it.second }
+        val base = Ancestry.common(conflict.versions, conflict.history)?.takeIf { it.kind == OperationKind.UPSERT }
+            ?.let { ContactPayload.read(it, conflict.history) }
+        val fields = ContactMerge.differing(contents)
+        val choices = fields.associateWithTo(mutableMapOf()) { ContactMerge.suggest(it, contents, base) }
+        val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(activity.dp(20), activity.dp(8), activity.dp(20), activity.dp(8)) }
+        with(activity) {
+            list.addView(text(
+                if (fields.isEmpty()) "Les versions ont le même contenu."
+                else "Choisis la valeur à garder pour chaque champ différent. La proposition cochée reprend ce qu’un seul téléphone a modifié ; sinon, elle garde tout quand c’est possible.",
+                14f, UiKit.MUTED
+            ))
+            for (field in fields) {
+                list.addView(text(field, 15f, bold = true).apply { setPadding(0, dp(16), 0, dp(4)) })
+                val group = RadioGroup(this)
+                fun option(label: String, choice: Int, photo: String = "") = group.addView(RadioButton(this).apply {
+                    id = View.generateViewId()
+                    this.text = label
+                    textSize = 14f
+                    minHeight = dp(48)
+                    buttonTintList = UiKit.checkedTint()
+                    ContactPhoto.bitmap(photo)?.let { bitmap ->
+                        val image = BitmapDrawable(resources, bitmap).apply { setBounds(0, 0, dp(64), dp(64) * bitmap.height / bitmap.width) }
+                        setCompoundDrawablesRelative(null, null, image, null)
+                        compoundDrawablePadding = dp(16)
+                    }
+                    setOnClickListener { choices[field] = choice }
+                    isChecked = choices[field] == choice
+                })
+                // Deux téléphones d'accord sur ce champ : une seule ligne.
+                versions.withIndex().groupBy { ContactCardFields.of(it.value.second)[field].orEmpty() }.forEach { (value, same) ->
+                    val who = same.joinToString(" et ") { it.value.first.deviceId }
+                    val shown = when {
+                        value.isBlank() -> "(vide)"
+                        field == ContactCardFields.PHOTO -> "Cette photo"
+                        else -> value
+                    }
+                    val index = same.firstOrNull { it.index == choices[field] }?.index ?: same.first().index
+                    option("$shown\n$who", index, if (field == ContactCardFields.PHOTO) same.first().value.second.photo else "")
+                }
+                if (ContactMerge.canKeepAll(field)) option("Tout garder", ContactMerge.ALL)
+                list.addView(group)
+            }
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("Combiner : ${title(conflict)}")
+            .setView(ScrollView(activity).apply { addView(list) })
+            .setPositiveButton("Enregistrer") { _, _ -> resolve(conflict, VCardCodec.encode(ContactMerge.build(contents, choices))) }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    /** [payload] : contenu retenu, ou null pour supprimer l'élément. */
+    private fun resolve(conflict: Conflict, payload: String?) {
         withEngine("Enregistrement de ton choix…", { engine ->
             // The journal may have changed since the list was shown; never resolve a conflict the user has not seen.
             val state = engine.inspect(conflict.objectId).state
@@ -110,13 +190,9 @@ class ContactConflictsUi(private val activity: Activity) {
                 "Le conflit a changé depuis l’affichage. Rouvre la liste des conflits."
             }
             // upsert/delete join the whole history, so the new operation supersedes every competing version.
-            if (chosen.kind == OperationKind.DELETE) {
-                engine.delete(conflict.objectId)
-            } else {
-                engine.upsert(conflict.objectId, chosen.payload.orEmpty())
-            }
+            if (payload == null) engine.delete(conflict.objectId) else engine.upsert(conflict.objectId, payload)
             Unit
-        }) {
+        }, writes = true) {
             if (preferences.getBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, false)) {
                 PimSyncSchedule.requestNow()
             }
@@ -135,7 +211,7 @@ class ContactConflictsUi(private val activity: Activity) {
             appendLine("• ${label(it)} l’a SUPPRIMÉ.")
         }
         val rows = ConflictComparison.compare(conflict.versions.map { operation ->
-            ComparableVersion(label(operation), fieldsOf(operation))
+            ComparableVersion(label(operation), fieldsOf(operation, conflict.history))
         })
         val different = rows.count { it.differs }
         if (rows.isNotEmpty()) {
@@ -156,13 +232,13 @@ class ContactConflictsUi(private val activity: Activity) {
 
     /** Champs qui diffèrent entre les versions, avec leur valeur dans [operation] (vide : « (vide) »). */
     private fun differences(conflict: Conflict, operation: Operation): List<String> {
-        val fields = fieldsOf(operation) ?: return emptyList()
-        return ConflictComparison.compare(conflict.versions.map { ComparableVersion(it.operationId, fieldsOf(it)) })
+        val fields = fieldsOf(operation, conflict.history) ?: return emptyList()
+        return ConflictComparison.compare(conflict.versions.map { ComparableVersion(it.operationId, fieldsOf(it, conflict.history)) })
             .filter { it.differs }
             .map { row -> "${row.field} : ${fields[row.field].orEmpty().ifBlank { "(vide)" }}" }
     }
 
-    private fun fieldsOf(operation: Operation): Map<String, String>? {
+    private fun fieldsOf(operation: Operation, history: List<Operation>): Map<String, String>? {
         if (operation.kind == OperationKind.DELETE) return null
         if (operation.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)) {
             val payload = operation.payload.orEmpty()
@@ -171,13 +247,13 @@ class ContactConflictsUi(private val activity: Activity) {
                     ?: mapOf("Contenu" to "chiffré (agenda privé verrouillé sur cet appareil)")
             }.getOrElse { mapOf("Contenu brut" to payload) }
         }
-        val card = runCatching { VCardCodec.decode(operation.payload.orEmpty()) }.getOrNull()
+        val card = runCatching { ContactPayload.read(operation, history) }.getOrNull()
         return if (card != null) ContactCardFields.of(card) else mapOf("Contenu brut" to operation.payload.orEmpty())
     }
 
     private fun title(conflict: Conflict): String =
         conflict.versions.firstNotNullOfOrNull { operation ->
-            fieldsOf(operation)?.let { it["Nom"] ?: it["Titre"]?.takeIf(String::isNotBlank)?.let { t -> "Agenda : $t" } }?.takeIf(String::isNotBlank)
+            fieldsOf(operation, conflict.history)?.let { it["Nom"] ?: it["Titre"]?.takeIf(String::isNotBlank)?.let { t -> "Agenda : $t" } }?.takeIf(String::isNotBlank)
         } ?: if (conflict.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)) "Événement sans titre" else "Contact sans nom"
 
     private fun label(operation: Operation): String {
@@ -191,12 +267,12 @@ class ContactConflictsUi(private val activity: Activity) {
         val root = DocumentFile.fromTreeUri(activity, treeUri)?.takeIf { it.canRead() && it.canWrite() }
             ?: error("Le dossier PIMSync partagé n’est pas accessible.")
         val deviceId = DeviceIdentity.current(activity, preferences)
-        return PimSyncEngine(SafOperationStore(activity.contentResolver, root, deviceId), deviceId)
+        return PimSyncEngine(SnapshotStore(SafOperationStore(activity, root, deviceId)), deviceId)
     }
 
-    private fun <T> withEngine(label: String, work: (PimSyncEngine) -> T, done: (T) -> Unit) {
+    private fun <T> withEngine(label: String, work: (PimSyncEngine) -> T, writes: Boolean = false, done: (T) -> Unit) {
         Busy.thread("pimsync-conflicts", label) {
-            val outcome = runCatching { work(openEngine()) }
+            val outcome = runCatching { if (writes) JournalLock.write { work(openEngine()) } else work(openEngine()) }
             activity.runOnUiThread {
                 outcome
                     .onSuccess(done)

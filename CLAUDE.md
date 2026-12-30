@@ -22,8 +22,8 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 
 - Versions : Kotlin 2.0.21, Gradle 8.9, Java 17, AGP 8.7.3, compileSdk 35, minSdk 23.
 - Moteur : `gradle :engine:test`. Codec vCard : `gradle :app:testDebugUnitTest` (la CI ne l'exécute pas encore).
-- L'APK se compile par la CI GitHub (`.github/workflows/android-build.yml`, qui lance `:engine:test :app:assembleDebug`). Ne suppose pas qu'un SDK Android est disponible en local. L'APK s'appelle `PIMSync-0.2.N.apk` ; chaque compilation signée de `feature/claude-dev` ou d'une branche `claude/*` la publie en pré-version `v0.2.N` sur la page Releases.
-- Version affichée : `0.2.<numéro d'exécution CI>` (0.1 jusqu'au 11 décembre 2026). Elle augmente à chaque exécution et ne prouve pas la présence d'une fonction.
+- L'APK se compile par la CI GitHub (`.github/workflows/android-build.yml`, qui lance `:engine:test :app:assembleDebug`). Ne suppose pas qu'un SDK Android est disponible en local. L'APK s'appelle `PIMSync-0.3.N.apk` ; chaque compilation signée de `feature/claude-dev` ou d'une branche `claude/*` la publie en pré-version `v0.3.N` sur la page Releases.
+- Version affichée : `0.3.<numéro d’exécution CI>` (0.2 du 12 au 30 décembre 2026, 0.1 avant). Elle augmente à chaque exécution et ne prouve pas la présence d'une fonction.
 
 ## Règles de conception à ne pas casser
 
@@ -33,15 +33,17 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 - Le journal est append-only : ne jamais supprimer ni modifier une opération existante.
 - Chaque téléphone n'écrit que dans son propre dossier. Deux appareils ne doivent jamais partager le même identifiant ; un identifiant déjà enregistré n'est jamais changé.
 - Un fichier incomplet ou d'un schéma plus récent bloque l'écriture ; un fichier complet mais inutilisable depuis plus de 10 minutes est mis de côté.
-- Périmètre actuel : seuls les objets `pimsync-test-*` et le compte PIMSync. Agenda : tous les événements du calendrier PIMSync (objets `pimsync-event-*`, décidé le 11 décembre 2026) ; les autres agendas ne sont lus que par le déplacement et l'export lancés par l'utilisateur. Ne jamais lire ni modifier les contacts Google, SIM ou appareil, sauf par l'import que l'utilisateur lance lui-même (`ContactImportUi`, décidé le 8 décembre 2026) : il lit les contacts qu'il coche et ne supprime l'original que s'il choisit « Déplacer », après la copie. Exception aussi : l'export .vcf (`ContactExport`), en lecture seule, couvre tous les comptes si le réglage « Contenu » le demande (décidé le 11 décembre 2026). Données de test fictives (`example.invalid`).
+- Périmètre : toutes les fiches du compte PIMSync (objets `pimsync-test-*`, préfixe historique gardé à l'écriture pour les versions antérieures à la 0.3 ; `PimSyncObjects.isContact`). Agenda : tous les événements du calendrier PIMSync (objets `pimsync-event-*`, décidé le 11 décembre 2026) ; les autres agendas ne sont lus que par le déplacement et l'export lancés par l'utilisateur. Ne jamais lire ni modifier les contacts Google, SIM ou appareil, sauf par l'import que l'utilisateur lance lui-même (`ContactImportUi`, décidé le 8 décembre 2026) : il lit les contacts qu'il coche et ne supprime l'original que s'il choisit « Déplacer », après la copie. Exception aussi : l'export .vcf (`ContactExport`), en lecture seule, couvre tous les comptes si le réglage « Contenu » le demande (décidé le 11 décembre 2026). Données de test fictives (`example.invalid`).
 - Aucun secret ni clé dans le dépôt.
 
 ## Pièges connus
 
 - Désinstaller l'application supprime le compte PIMSync et ses fiches locales (la synchro les recrée depuis le journal). La signature est fixée par les secrets `PIMSYNC_KEYSTORE_BASE64` et `PIMSYNC_KEYSTORE_PASSWORD` (alias `pimsync`) ; sans eux, l'APK de la CI a une clé temporaire et ne s'installe pas par-dessus.
 - Aucun événement n'arrive quand Syncthing dépose un fichier : la synchro vient des boutons, d'une modification dans Contacts ou de la synchro périodique (réglable par téléphone dans `PimSyncSchedule`, 15 min par défaut, Android peut retarder et exige une connexion réseau).
-- Adresses : le mappage rue / boîte postale / quartier est suspect, à vérifier sur deux téléphones.
-- Photos : non gérées par le codec, effacées à chaque mise à jour reçue.
+- Lire une fiche du journal par `ContactPayload.read`, jamais par `VCardCodec.decode` seul : les versions antérieures à la 0.3 (sans ligne `X-PIMSYNC-FORMAT`) décalaient les adresses et perdaient photo, surnom et types de numéro.
+- `SYNC1` d'une fiche : version du journal ; `SYNC2` : passage au format 0.3 et empreinte de la vignette, pour ne pas recompresser une photo inchangée.
+- Non synchronisés : favoris, sonnerie, numéro par défaut, prononciation du nom, données d'autres applications.
+- Toute écriture au journal passe par `JournalLock.write`, avec un `SnapshotStore` par action.
 
 ## Méthode de travail
 

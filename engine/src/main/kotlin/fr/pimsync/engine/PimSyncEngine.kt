@@ -13,7 +13,9 @@ data class ObjectInspection(
     val objectId: String,
     val state: ObjectState,
     val invalidRecords: List<String>,
-    val ignoredRecords: List<String>
+    val ignoredRecords: List<String>,
+    /** Every known operation of this object, including the replaced ones. */
+    val history: List<Operation> = emptyList()
 )
 
 /** Reconstructs current state from immutable per-device events. No shared state file is written. */
@@ -31,7 +33,7 @@ class PimSyncEngine(
         require(objectId.matches(Operation.OBJECT_ID_PATTERN)) { "Invalid object identifier: $objectId" }
         val read = store.readAll()
         val history = uniqueOperations(read.operations).filter { it.objectId == objectId }
-        return ObjectInspection(objectId, resolve(history), read.invalidRecords, read.ignoredRecords)
+        return ObjectInspection(objectId, resolve(history), read.invalidRecords, read.ignoredRecords, history)
     }
 
     fun inspectAll(): List<ObjectInspection> {
@@ -42,7 +44,8 @@ class PimSyncEngine(
                     objectId = objectId,
                     state = resolve(history),
                     invalidRecords = read.invalidRecords,
-                    ignoredRecords = read.ignoredRecords
+                    ignoredRecords = read.ignoredRecords,
+                    history = history
                 )
             }
     }
@@ -71,7 +74,13 @@ class PimSyncEngine(
             "Some journal files are incomplete or unreadable. Refresh after replication finishes before writing."
         }
         val history = uniqueOperations(read.operations).filter { it.objectId == objectId }
-        val mergedVersion = (baseVersion ?: VersionVector.joinAll(history.map { it.version })).increment(deviceId)
+        var mergedVersion = (baseVersion ?: VersionVector.joinAll(history.map { it.version })).increment(deviceId)
+        // This device wrote to the journal several times since [baseVersion]: with a counter lower than its own latest one,
+        // the new edit would look already replaced and would silently disappear.
+        if (history.any { it.version.strictlyDominates(mergedVersion) }) {
+            val own = history.maxOf { it.version[deviceId] }
+            mergedVersion = mergedVersion.join(VersionVector(mapOf(deviceId to own))).increment(deviceId)
+        }
         val operation = Operation(
             schemaVersion = Operation.CURRENT_SCHEMA_VERSION,
             operationId = newOperationId(),

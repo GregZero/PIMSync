@@ -83,7 +83,7 @@ class ContactImportUi(private val context: Context) {
         val failures = mutableListOf<String>()
         for (contact in selected) {
             try {
-                adapter.insertLocalContact(adapter.readCardForImport(contact.rawContactId))
+                adapter.insertLocalContact(adapter.readCardForImport(contact.rawContactId), starred(contact.rawContactId))
                 copied++
             } catch (error: Exception) {
                 failures += "${contact.name} : ${error.message ?: error.javaClass.simpleName}"
@@ -108,6 +108,10 @@ class ContactImportUi(private val context: Context) {
             if (failures.isNotEmpty()) append("\n\nProblèmes :\n" + failures.take(10).joinToString("\n"))
         }
     }
+
+    private fun starred(rawContactId: Long): Boolean = context.contentResolver.query(
+        ContentUris.withAppendedId(ContactsContract.RawContacts.CONTENT_URI, rawContactId), arrayOf(ContactsContract.RawContacts.STARRED), null, null, null
+    )?.use { it.moveToFirst() && it.getInt(0) != 0 } ?: false
 
     private fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
 }
