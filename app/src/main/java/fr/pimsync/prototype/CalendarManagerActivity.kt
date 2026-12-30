@@ -9,7 +9,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.CalendarContract
-import android.provider.CalendarContract.Events
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -23,7 +22,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
-import fr.pimsync.engine.ObjectInspection
 import fr.pimsync.engine.ObjectState
 import fr.pimsync.engine.PimSyncEngine
 import fr.pimsync.prototype.UiKit.card
@@ -84,6 +82,7 @@ class CalendarManagerActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         })
+        root.addView(BusyBar(this), UiKit.matchWidth())
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(24))
@@ -144,6 +143,7 @@ class CalendarManagerActivity : Activity() {
         setPadding(dp(16), dp(10), dp(14), dp(10))
         isClickable = true
         isFocusable = true
+        background = UiKit.rowRipple()
         contentDescription = "${def.name}. ${summary(item)}"
         setOnClickListener { open(def.objectId) }
         addView(View(context).apply { background = rounded(def.color, 10) },
@@ -240,6 +240,7 @@ class CalendarManagerActivity : Activity() {
         minimumHeight = dp(60)
         isClickable = true
         isFocusable = true
+        background = UiKit.rowRipple()
         contentDescription = "${mode.label}. ${mode.explanation}" + if (selected) ". Choisi" else ""
         setOnClickListener {
             if (!selected) {
@@ -303,10 +304,13 @@ class CalendarManagerActivity : Activity() {
                 label.isEmpty() -> "Donne un nom à l’agenda."
                 secret != confirm.text.toString() -> "Les deux mots de passe sont différents."
                 else -> {
-                    work({ engine ->
+                    work("Création de l’agenda…", { engine ->
                         val id = CalendarDefs.PREFIX + UUID.randomUUID()
                         var def = CalendarDef(id, label, CalendarDefs.COLORS[(label.hashCode() and 0x7fffffff) % CalendarDefs.COLORS.size].second)
-                        if (secret.isNotEmpty()) def = withPassword(def, secret)
+                        if (secret.isNotEmpty()) CalendarProtection.withPassword(def, secret).let { (secured, key) ->
+                            def = secured
+                            CalendarSettings.setKey(this, id, key)
+                        }
                         engine.upsert(id, CalendarDefs.encode(def))
                     }) { syncAndToast("Agenda « $label » créé."); reload() }
                     null
@@ -330,7 +334,7 @@ class CalendarManagerActivity : Activity() {
             val secret = password.text.toString()
             if (secret.isEmpty()) "Saisis le mot de passe."
             else {
-                work({ CalendarCrypto.deriveKey(secret, def.salt).takeIf { CalendarCrypto.matches(it, def.check) } }) { key ->
+                work("Vérification du mot de passe…", { CalendarCrypto.deriveKey(secret, def.salt).takeIf { CalendarCrypto.matches(it, def.check) } }) { key ->
                     if (key == null) toast("Mot de passe incorrect.")
                     else { CalendarSettings.setKey(this, def.objectId, key); syncAndToast("Agenda déverrouillé sur ce téléphone."); reload() }
                 }
@@ -365,13 +369,9 @@ class CalendarManagerActivity : Activity() {
                 secret.isEmpty() -> "Saisis un mot de passe."
                 secret != confirm.text.toString() -> "Les deux mots de passe sont différents."
                 else -> {
-                    toast("Chiffrement en cours, garde PIMSync ouvert…")
-                    work({ engine ->
-                        val targets = eventsToEncrypt(engine, def.objectId)
-                        // L'agenda devient privé d'abord : les événements ajoutés ensuite sont chiffrés d'office.
-                        val secured = withPassword(def, secret)
-                        engine.upsert(def.objectId, CalendarDefs.encode(secured))
-                        encrypt(engine, targets, CalendarSettings.key(this, def.objectId)!!)
+                    work("Chiffrement en cours, garde PIMSync ouvert…", { engine ->
+                        checkNoPendingChanges(def.objectId)
+                        CalendarProtection.protect(engine, def, secret) { key -> CalendarSettings.setKey(this, def.objectId, key) }
                     }) { count -> syncAndToast("Agenda protégé, $count événement(s) chiffré(s)."); reload() }
                     null
                 }
@@ -381,49 +381,22 @@ class CalendarManagerActivity : Activity() {
 
     private fun finishProtection(def: CalendarDef) {
         val key = CalendarSettings.key(this, def.objectId) ?: return
-        work({ engine -> encrypt(engine, eventsToEncrypt(engine, def.objectId), key) }) { count ->
+        work("Chiffrement en cours, garde PIMSync ouvert…", { engine ->
+            checkNoPendingChanges(def.objectId)
+            CalendarProtection.encryptEvents(engine, def.objectId, key)
+        }) { count ->
             syncAndToast("$count événement(s) chiffré(s)."); reload()
         }
     }
 
-    /** Pose un sel et un témoin sur l'agenda, et garde la clé sur ce téléphone. */
-    private fun withPassword(def: CalendarDef, secret: String): CalendarDef {
-        val salt = CalendarCrypto.newSalt()
-        val key = CalendarCrypto.deriveKey(secret, salt)
-        CalendarSettings.setKey(this, def.objectId, key)
-        return def.copy(salt = salt, check = CalendarCrypto.checkValue(key))
-    }
-
-    /** Événements en clair de l'agenda. Refuse tant qu'une modification locale ou un conflit pourrait se croiser avec le chiffrement. */
-    private fun eventsToEncrypt(engine: PimSyncEngine, defId: String): Map<String, String> {
+    /** Une modification locale pas encore envoyée se croiserait avec le chiffrement et créerait un conflit. */
+    private fun checkNoPendingChanges(defId: String) {
         check(!ContentResolver.isSyncActive(PimSyncAccount.account(), CalendarContract.AUTHORITY)) {
             "une synchronisation est en cours, réessaie dans un instant."
         }
         val pending = PimSyncCalendar.ourCalendars(this).entries.firstOrNull { it.value == PimSyncCalendar.androidName(defId) }
             ?.let { PimSyncCalendar.hasPendingChanges(this, it.key) } ?: false
         check(!pending) { "des modifications attendent d’être envoyées. Synchronise l’agenda, puis recommence." }
-        val events = engine.inspectAll().filter { it.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX) }
-        check(events.none { it.state is ObjectState.Conflict && payloads(it).any { p -> EventPayload.calendarOf(p) == defId } }) {
-            "cet agenda a des conflits à régler d’abord (onglet Agenda)."
-        }
-        return clearEvents(events, defId)
-    }
-
-    private fun clearEvents(all: List<ObjectInspection>, defId: String): Map<String, String> = all
-        .filter { it.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX) && it.state is ObjectState.Current }
-        .mapNotNull { inspection -> payloads(inspection).firstOrNull()?.let { inspection.objectId to it } }
-        .filter { (_, payload) -> !EventPayload.isEncrypted(payload) && EventPayload.calendarOf(payload) == defId }
-        .toMap()
-
-    private fun encrypt(engine: PimSyncEngine, events: Map<String, String>, key: ByteArray): Int {
-        events.forEach { (id, payload) -> engine.upsert(id, EventPayload.encryptClear(payload, key)) }
-        return events.size
-    }
-
-    private fun payloads(inspection: ObjectInspection): List<String> = when (val state = inspection.state) {
-        is ObjectState.Current -> listOfNotNull(state.operation.payload)
-        is ObjectState.Conflict -> state.concurrentOperations.mapNotNull { it.payload }
-        else -> emptyList()
     }
 
     private fun confirmDelete(def: CalendarDef) {
@@ -431,10 +404,10 @@ class CalendarManagerActivity : Activity() {
             .setTitle("Supprimer « ${def.name} » ?")
             .setMessage("L’agenda et tous ses événements disparaîtront de tous les appareils après synchronisation. L’historique reste dans le journal PIMSync.")
             .setPositiveButton("Supprimer") { _, _ ->
-                work({ engine ->
+                work("Suppression de l’agenda…", { engine ->
                     // On supprime d'abord ses événements, puis l'agenda lui-même.
                     engine.inspectAll().filter { it.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX) }.forEach { inspection ->
-                        if (payloads(inspection).any { EventPayload.calendarOf(it) == def.objectId }) engine.delete(inspection.objectId)
+                        if (CalendarProtection.payloads(inspection).any { EventPayload.calendarOf(it) == def.objectId }) engine.delete(inspection.objectId)
                     }
                     engine.delete(def.objectId)
                 }) { syncAndToast("Agenda « ${def.name} » supprimé."); openId = null; reload() }
@@ -444,22 +417,22 @@ class CalendarManagerActivity : Activity() {
     }
 
     private fun save(def: CalendarDef, message: String) {
-        work({ engine -> engine.upsert(def.objectId, CalendarDefs.encode(def)) }) { syncAndToast(message); reload() }
+        work("Enregistrement…", { engine -> engine.upsert(def.objectId, CalendarDefs.encode(def)) }) { syncAndToast(message); reload() }
     }
 
     // --- Journal ---
 
-    private fun reload() = work(::load) { items = it; render() }
+    private fun reload() = work("Lecture des agendas…", ::load) { items = it; render() }
 
     private fun load(engine: PimSyncEngine): List<Item> {
         val defs = linkedMapOf(CalendarDefs.DEFAULT_ID to CalendarDefs.default())
         val all = engine.inspectAll()
         all.filter { it.objectId.startsWith(CalendarDefs.PREFIX) }.forEach { inspection ->
             if (inspection.state is ObjectState.Deleted) defs.remove(inspection.objectId)
-            else payloads(inspection).firstNotNullOfOrNull { runCatching { CalendarDefs.decode(inspection.objectId, it) }.getOrNull() }
+            else CalendarProtection.payloads(inspection).firstNotNullOfOrNull { runCatching { CalendarDefs.decode(inspection.objectId, it) }.getOrNull() }
                 ?.let { defs[it.objectId] = it }
         }
-        return defs.values.map { Item(it, if (it.isPrivate) clearEvents(all, it.objectId).size else 0) }
+        return defs.values.map { Item(it, if (it.isPrivate) CalendarProtection.clearEvents(all, it.objectId).size else 0) }
     }
 
     private fun openEngine(): PimSyncEngine {
@@ -472,17 +445,17 @@ class CalendarManagerActivity : Activity() {
     }
 
     /** Une seule opération à la fois : deux écritures simultanées de ce téléphone créeraient un conflit avec lui-même. */
-    private fun <T> work(task: (PimSyncEngine) -> T, done: (T) -> Unit) {
+    private fun <T> work(label: String, task: (PimSyncEngine) -> T, done: (T) -> Unit) {
         if (working) { toast("Une opération est déjà en cours, réessaie dans un instant."); return }
         working = true
-        Thread({
+        Busy.thread("pimsync-calendars", label) {
             val outcome = runCatching { task(openEngine()) }
             runOnUiThread {
                 working = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 outcome.onSuccess(done).onFailure { toast("Impossible : ${it.message ?: it.javaClass.simpleName}") }
             }
-        }, "pimsync-calendars").start()
+        }
     }
 
     private fun syncAndToast(message: String) {

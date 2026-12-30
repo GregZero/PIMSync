@@ -112,6 +112,7 @@ class MainActivity : Activity() {
             addView(text("PIMSync", 22f, bold = true))
             addView(text("v${BuildConfig.VERSION_NAME}", 14f, UiKit.MUTED).apply { setPadding(dp(8), 0, 0, 0) })
         })
+        root.addView(BusyBar(this), UiKit.matchWidth())
         val pages = FrameLayout(this)
         root.addView(pages, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         status = text("", 14f, UiKit.TEXT).apply {
@@ -349,12 +350,13 @@ class MainActivity : Activity() {
         addView(actionRow("Fréquence de synchronisation", "", periodValue) { chooseSyncPeriod() }, UiKit.matchWidth(dp(8)))
         addView(actionRow("Autoriser en arrière-plan", "Empêche Android de mettre PIMSync en veille") { requestNoBatteryRestriction() }, UiKit.matchWidth(dp(8)))
         autoExportValue = text("", 13f, UiKit.MUTED)
-        addView(actionRow("Export automatique", "", autoExportValue) { chooseAutoExportPeriod() }, UiKit.matchWidth(dp(8)))
+        addView(actionRow("Sauvegarde automatique", "", autoExportValue) { chooseAutoExportPeriod() }, UiKit.matchWidth(dp(8)))
         autoExportFolderValue = text("", 13f, UiKit.MUTED)
-        addView(actionRow("Dossier de l’export automatique", "", autoExportFolderValue) { chooseAutoExportFolder() }, UiKit.matchWidth(dp(8)))
+        addView(actionRow("Dossier de la sauvegarde automatique", "", autoExportFolderValue) { chooseAutoExportFolder() }, UiKit.matchWidth(dp(8)))
         addView(text(
-            "Après une synchronisation, l’export automatique réécrit une sauvegarde des contacts (.vcf) et des agendas (.ics), " +
-                "une fois par période. Choisis un dossier hors du dossier Syncthing de PIMSync.",
+            "Après une synchronisation, la sauvegarde automatique réécrit un fichier des contacts (.vcf) et des agendas (.ics), " +
+                "une fois par période. Choisis un dossier protégé, hors du dossier Syncthing de PIMSync. " +
+                "Les fichiers ne sont pas chiffrés, même pour un agenda privé déverrouillé ici.",
             13f, UiKit.MUTED
         ).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) })
         addView(card().apply {
@@ -370,7 +372,7 @@ class MainActivity : Activity() {
 
         addView(sectionTitle("Contact"))
         addView(actionRow("Activer les contacts PIMSync", "Crée le compte sur ce téléphone et synchronise") { enablePimSyncAccount() }, UiKit.matchWidth())
-        addView(switchRow("Exporter tous les comptes", "Contacts Google, SIM… dans le .vcf ; sinon PIMSync seul",
+        addView(switchRow("Inclure tous les comptes", "Sauvegarde et export : Google, SIM… ou, si désactivé, PIMSync seul",
             ContactExport.allAccounts(this@MainActivity)) { on ->
             preferences.edit().putBoolean(ContactExport.PREFERENCE_ALL_ACCOUNTS, on).apply()
         }, UiKit.matchWidth(dp(8)))
@@ -379,7 +381,7 @@ class MainActivity : Activity() {
         addView(sectionTitle("Agenda"))
         addView(actionRow("Activer l’agenda PIMSync", "Crée l’agenda sur ce téléphone et synchronise") { enableCalendar() }, UiKit.matchWidth())
         addView(actionRow("Gérer les agendas", "Couleurs, droits, mot de passe, anniversaires") { openCalendarManager() }, UiKit.matchWidth(dp(8)))
-        addView(switchRow("Exporter tous les agendas", "Google, Samsung… dans le .ics ; sinon PIMSync seul",
+        addView(switchRow("Inclure tous les agendas", "Sauvegarde et export : Google, Samsung… ou, si désactivé, PIMSync seul",
             CalendarExport.allCalendars(this@MainActivity)) { on ->
             preferences.edit().putBoolean(CalendarExport.PREFERENCE_ALL_CALENDARS, on).apply()
         }, UiKit.matchWidth(dp(8)))
@@ -601,7 +603,7 @@ class MainActivity : Activity() {
         val objectId = sessionObjectId() ?: return
         val root = selectedRoot() ?: return
         status.text = "Préparation du compte-rendu…"
-        Thread({
+        Busy.thread("pimsync-test-report", "Préparation du compte-rendu…") {
             val report = try {
                 val inspection = PimSyncEngine(SafOperationStore(contentResolver, root, id), id).inspect(objectId)
                 buildString {
@@ -625,7 +627,7 @@ class MainActivity : Activity() {
                     status.text = "Compte-rendu copié. Revenez dans le chat et collez-le.\n\n$report"
                 }
             }
-        }, "pimsync-test-report").start()
+        }
     }
 
     private fun matchWidth() = LinearLayout.LayoutParams(
@@ -664,7 +666,7 @@ class MainActivity : Activity() {
             return
         }
         status.text = "Comptage des contacts en lecture seule…"
-        Thread({
+        Busy.thread("pimsync-read-only-contacts", "Lecture des contacts…") {
             val result = try {
                 val count = contentResolver.query(
                     ContactsContract.Contacts.CONTENT_URI,
@@ -678,7 +680,7 @@ class MainActivity : Activity() {
                 "Lecture des contacts impossible : ${e.message ?: e.javaClass.simpleName}"
             }
             runOnUiThread { status.text = result }
-        }, "pimsync-read-only-contacts").start()
+        }
     }
 
     private fun chooseContactForReadOnlyPreview() {
@@ -717,10 +719,7 @@ class MainActivity : Activity() {
             ContentResolver.setSyncAutomatically(account, PimSyncAccount.AUTHORITY, true)
             preferences.edit().putBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, true).apply()
             PimSyncSchedule.applyPeriod(this)
-            ContentResolver.requestSync(account, PimSyncAccount.AUTHORITY, Bundle().apply {
-                putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
-                putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
-            })
+            PimSyncSchedule.requestNow()
             refreshHome()
             status.text = "Compte PIMSync activé sur $id. Demande de synchronisation envoyée ; consulte le résultat du dernier sync après quelques secondes."
         } catch (e: Exception) {
@@ -752,7 +751,7 @@ class MainActivity : Activity() {
         val id = saveDeviceId() ?: return
         if (selectedRoot() == null) return
         status.text = "Activation de l’agenda PIMSync…"
-        Thread({
+        Busy.thread("pimsync-calendar-enable", "Activation de l’agenda…") {
             val message = runCatching {
                 val account = PimSyncAccount.account()
                 AccountManager.get(this).addAccountExplicitly(account, null, null)
@@ -765,7 +764,7 @@ class MainActivity : Activity() {
                 "Agenda PIMSync activé sur $id. Le calendrier « PIMSync » apparaît dans ton appli Agenda (pense à le cocher s’il est masqué)."
             }.getOrElse { "Activation de l’agenda impossible : ${it.message ?: it.javaClass.simpleName}" }
             runOnUiThread { status.text = message; refreshHome() }
-        }, "pimsync-calendar-enable").start()
+        }
     }
 
     private fun openNewEvent() {
@@ -796,11 +795,11 @@ class MainActivity : Activity() {
 
     private fun exportIcsToFile(uri: Uri) {
         status.text = "Export .ics en cours…"
-        Thread({
+        Busy.thread("pimsync-ics-export", "Export en cours…") {
             val message = runCatching { CalendarExport.exportTo(this, uri) }
                 .getOrElse { "Export impossible : ${it.message ?: it.javaClass.simpleName}" }
             runOnUiThread { status.text = message; refreshHome() }
-        }, "pimsync-ics-export").start()
+        }
     }
 
     private fun requestNotificationPermissionOnce() {
@@ -884,7 +883,7 @@ class MainActivity : Activity() {
             emails = listOf("pimsync-test-$token@example.invalid")
         )
         status.text = "Création du contact fictif dans le journal PIMSync…"
-        Thread({
+        Busy.thread("pimsync-test-contact", "Création du contact…") {
             val message = try {
                 val engine = PimSyncEngine(SafOperationStore(contentResolver, root, id), id)
                 val operation = engine.upsert(objectId, VCardCodec.encode(card))
@@ -899,7 +898,7 @@ class MainActivity : Activity() {
                 "Création du contact fictif impossible : ${e.message ?: e.javaClass.simpleName}"
             }
             runOnUiThread { status.text = message }
-        }, "pimsync-test-contact").start()
+        }
     }
 
     private fun launchContactPicker() {
@@ -943,7 +942,7 @@ class MainActivity : Activity() {
             return
         }
         status.text = "Lecture locale du contact sélectionné…"
-        Thread({
+        Busy.thread("pimsync-contact-preview", "Lecture du contact…") {
             val preview = try {
                 val name = contentResolver.query(
                     contactUri,
@@ -974,14 +973,14 @@ class MainActivity : Activity() {
                 if (preview is PimContactCard) onRead(preview.displayName, preview.phones, preview.emails)
                 else status.text = "Lecture impossible : ${(preview as Exception).message ?: preview.javaClass.simpleName}"
             }
-        }, "pimsync-contact-preview").start()
+        }
     }
 
     private fun showSharedContacts() {
         val id = saveDeviceId() ?: return
         val root = selectedRoot() ?: return
         status.text = "Lecture des contacts du journal partagé…"
-        Thread({
+        Busy.thread("pimsync-shared-contacts", "Lecture du journal…") {
             val result = try {
                 val engine = PimSyncEngine(SafOperationStore(contentResolver, root, id), id)
                 val entries = engine.inspectAll()
@@ -1032,7 +1031,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-        }, "pimsync-shared-contacts").start()
+        }
     }
 
     private fun readContactValues(uri: Uri, column: String, idColumn: String, contactId: String): List<String> =
@@ -1087,7 +1086,7 @@ class MainActivity : Activity() {
                         tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                     )
                     preferences.edit().putString(ContactExport.PREFERENCE_AUTO_TREE, tree.toString()).apply()
-                    status.text = "Dossier d’export enregistré. Le prochain export aura lieu après une synchronisation."
+                    status.text = "Dossier de sauvegarde enregistré. La prochaine sauvegarde aura lieu après une synchronisation."
                 } catch (e: Exception) {
                     status.text = "Impossible de conserver l’accès au dossier : ${e.message}"
                 }
@@ -1109,11 +1108,11 @@ class MainActivity : Activity() {
 
     private fun exportToFile(uri: Uri) {
         status.text = "Export en cours…"
-        Thread({
+        Busy.thread("pimsync-export", "Export en cours…") {
             val message = runCatching { ContactExport.exportTo(this, uri) }
                 .getOrElse { "Export impossible : ${it.message ?: it.javaClass.simpleName}" }
             runOnUiThread { status.text = message; refreshHome() }
-        }, "pimsync-export").start()
+        }
     }
 
     private fun selectedRoot(): DocumentFile? {
@@ -1194,7 +1193,7 @@ class MainActivity : Activity() {
         val id = saveDeviceId() ?: return
         val root = selectedRoot() ?: return
         status.text = "Lecture du journal PIMSync…"
-        Thread({
+        Busy.thread("pimsync-demo-engine", "Lecture du journal…") {
             val message = try {
                 val store = SafOperationStore(contentResolver, root, id)
                 action(PimSyncEngine(store, id))
@@ -1202,7 +1201,7 @@ class MainActivity : Activity() {
                 "Échec du moteur : ${e.message ?: e.javaClass.simpleName}"
             }
             runOnUiThread { status.text = message }
-        }, "pimsync-demo-engine").start()
+        }
     }
 
     private fun describe(inspection: ObjectInspection): String = buildString {
@@ -1357,7 +1356,7 @@ class MainActivity : Activity() {
 
     private fun chooseAutoExportPeriod() {
         AlertDialog.Builder(this)
-            .setTitle("Export automatique")
+            .setTitle("Sauvegarde automatique")
             .setItems(AUTO_EXPORT_CHOICES.map { it.first.replaceFirstChar(Char::uppercase) }.toTypedArray()) { _, which ->
                 val days = AUTO_EXPORT_CHOICES[which].second
                 preferences.edit().putInt(ContactExport.PREFERENCE_AUTO_DAYS, days).apply()

@@ -55,13 +55,13 @@ object CalendarImport {
     /** Écran « Déplacer des événements vers PIMSync » : calendrier source, cases à cocher, copie ou déplacement. */
     fun showMove(activity: Activity) {
         if (!PimSyncCalendar.ready(activity)) { toast(activity, PimSyncCalendar.notReadyMessage); return }
-        background(activity, { PimSyncCalendar.otherCalendars(activity) }) { calendars ->
+        background(activity, "Lecture des agendas…", { PimSyncCalendar.otherCalendars(activity) }) { calendars ->
             if (calendars.isEmpty()) { toast(activity, "Aucun autre agenda trouvé sur ce téléphone."); return@background }
             AlertDialog.Builder(activity)
                 .setTitle("Depuis quel agenda ?")
                 .setItems(calendars.map { c -> c.name + (c.accountName?.takeIf { it != c.name }?.let { " — $it" } ?: "") }.toTypedArray()) { _, which ->
                     val calendar = calendars[which]
-                    background(activity, { PimSyncCalendar.eventsOf(activity, calendar.id) }) { events -> chooseEvents(activity, calendar, events) }
+                    background(activity, "Lecture des événements…", { PimSyncCalendar.eventsOf(activity, calendar.id) }) { events -> chooseEvents(activity, calendar, events) }
                 }
                 .setNegativeButton("Annuler", null)
                 .show()
@@ -100,7 +100,7 @@ object CalendarImport {
 
     private fun run(activity: Activity, selected: List<PimSyncCalendar.EventRow>, move: Boolean) {
         toast(activity, "Copie en cours…")
-        background(activity, {
+        background(activity, "Copie des événements…", {
             var copied = 0
             var removed = 0
             val failures = mutableListOf<String>()
@@ -133,13 +133,13 @@ object CalendarImport {
         }
     }
 
-    private fun <T> background(activity: Activity, work: () -> T, done: (T) -> Unit) {
-        Thread({
+    private fun <T> background(activity: Activity, label: String, work: () -> T, done: (T) -> Unit) {
+        Busy.thread("pimsync-calendar", label) {
             val outcome = runCatching(work)
             activity.runOnUiThread {
                 outcome.onSuccess(done).onFailure { toast(activity, "Impossible : ${it.message ?: it.javaClass.simpleName}") }
             }
-        }, "pimsync-calendar").start()
+        }
     }
 
     private fun toast(context: Context, message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -158,13 +158,13 @@ class CalendarImportActivity : Activity() {
             else -> emptyList()
         }
         val inline = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.contains("BEGIN:VCALENDAR", ignoreCase = true) }
-        Thread({
+        Busy.thread("pimsync-ics-read", "Lecture du fichier…") {
             val result = runCatching {
                 (sources.map { uri -> contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty() } +
                     listOfNotNull(inline)).flatMap { ICalendarCodec.decode(it) }
             }
             runOnUiThread { result.onSuccess(::confirm).onFailure { finishWith("Fichier .ics illisible : ${it.message ?: it.javaClass.simpleName}") } }
-        }, "pimsync-ics-read").start()
+        }
     }
 
     private fun confirm(all: List<PimEventSeries>) {
@@ -181,13 +181,13 @@ class CalendarImportActivity : Activity() {
     }
 
     private fun import(all: List<PimEventSeries>) {
-        Thread({
+        Busy.thread("pimsync-ics-import", "Import en cours…") {
             val message = runCatching {
                 val (added, skipped) = CalendarImport.addSeries(applicationContext, all)
                 "$added événement(s) ajouté(s) à PIMSync." + if (skipped > 0) " $skipped déjà présent(s), ignoré(s)." else ""
             }.getOrElse { "Import impossible : ${it.message ?: it.javaClass.simpleName}" }
             runOnUiThread { finishWith(message) }
-        }, "pimsync-ics-import").start()
+        }
     }
 
     @Suppress("DEPRECATION")

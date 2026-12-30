@@ -28,7 +28,9 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
         authority: String,
         provider: ContentProviderClient,
         syncResult: SyncResult
-    ) {
+    ) = Busy.sync(authority, "Synchronisation des contacts…") { synchronize(account, syncResult) }
+
+    private fun synchronize(account: Account, syncResult: SyncResult) {
         try {
             check(context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
                 context.checkSelfPermission(android.Manifest.permission.WRITE_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {

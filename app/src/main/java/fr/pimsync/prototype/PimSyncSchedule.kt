@@ -44,6 +44,7 @@ object PimSyncSchedule {
     }
 
     fun requestNow() {
+        Busy.syncRequested(PimSyncAccount.AUTHORITY)
         ContentResolver.requestSync(PimSyncAccount.account(), PimSyncAccount.AUTHORITY, Bundle().apply {
             putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
             putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)

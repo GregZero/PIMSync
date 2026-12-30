@@ -7,7 +7,7 @@ import java.io.OutputStream
 
 /**
  * Export de l'agenda en un seul fichier .ics : calendrier PIMSync seul, ou tous les calendriers
- * (Google, Samsung…) en lecture seule, au choix. L'export automatique suit la période et le dossier
+ * (Google, Samsung…) en lecture seule, au choix. La sauvegarde automatique suit la période et le dossier
  * de l'export .vcf et écrit « PIMSync-agenda-<appareil>.ics ».
  */
 object CalendarExport {
@@ -41,15 +41,15 @@ object CalendarExport {
         if (!ContactExport.isDue(days, preferences.getLong(PREFERENCE_LAST_TIME, 0L), System.currentTimeMillis())) return
         try {
             val tree = preferences.getString(ContactExport.PREFERENCE_AUTO_TREE, null)?.let(Uri::parse)
-                ?: error("aucun dossier d’export choisi")
-            val folder = DocumentFile.fromTreeUri(context, tree)?.takeIf { it.canWrite() } ?: error("dossier d’export inaccessible")
+                ?: error("aucun dossier de sauvegarde choisi")
+            val folder = DocumentFile.fromTreeUri(context, tree)?.takeIf { it.canWrite() } ?: error("dossier de sauvegarde inaccessible")
             val name = "PIMSync-agenda-${DeviceIdentity.current(context, preferences)}.ics"
             val file = folder.findFile(name) ?: folder.createFile("text/calendar", name) ?: error("création du fichier impossible")
             val count = context.contentResolver.openOutputStream(file.uri, "wt")?.use { exportAll(context, it) }
                 ?: error("ouverture du fichier refusée")
-            remember(context, "Export automatique : $count événement(s) (${scopeLabel(context)}) dans $name.")
+            remember(context, "Sauvegarde automatique : $count événement(s) (${scopeLabel(context)}) dans $name.")
         } catch (error: Exception) {
-            remember(context, "Export automatique impossible : ${error.message ?: error.javaClass.simpleName}")
+            remember(context, "Sauvegarde automatique impossible : ${error.message ?: error.javaClass.simpleName}")
         }
     }
 

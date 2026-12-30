@@ -10,7 +10,7 @@ import java.io.OutputStream
  * Export des contacts en un seul fichier .vcf (vCard 3.0) : compte PIMSync seul, ou tous les comptes
  * (Google, SIM, téléphone…) au choix de l'utilisateur, en lecture seule.
  * Les photos ne sont pas exportées : le codec ne les gère pas encore.
- * Export automatique : fichier « PIMSync-contacts-<appareil>.vcf » réécrit dans un dossier choisi,
+ * Sauvegarde automatique : fichier « PIMSync-contacts-<appareil>.vcf » réécrit dans un dossier choisi,
  * hors du dossier Syncthing pour que deux téléphones n'écrivent jamais le même fichier.
  */
 object ContactExport {
@@ -21,7 +21,7 @@ object ContactExport {
     const val PREFERENCE_ALL_ACCOUNTS = "export_all_accounts" // vrai par défaut (choix de Greg, 11 déc. 2026)
     private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
 
-    /** Vrai quand un export automatique est activé et que le dernier date d'au moins [periodDays] jours. */
+    /** Vrai quand une sauvegarde automatique est activée et que le dernier date d'au moins [periodDays] jours. */
     fun isDue(periodDays: Int, lastMillis: Long, nowMillis: Long): Boolean =
         periodDays > 0 && (lastMillis <= 0L || nowMillis - lastMillis >= periodDays * DAY_MILLIS || nowMillis < lastMillis)
 
@@ -86,18 +86,18 @@ object ContactExport {
         if (!isDue(days, preferences.getLong(PREFERENCE_LAST_TIME, 0L), System.currentTimeMillis())) return
         try {
             val tree = preferences.getString(PREFERENCE_AUTO_TREE, null)?.let(Uri::parse)
-                ?: error("aucun dossier d’export choisi")
+                ?: error("aucun dossier de sauvegarde choisi")
             val folder = DocumentFile.fromTreeUri(context, tree)?.takeIf { it.canWrite() }
-                ?: error("dossier d’export inaccessible")
+                ?: error("dossier de sauvegarde inaccessible")
             val name = "PIMSync-contacts-${DeviceIdentity.current(context, preferences)}.vcf"
             val file = folder.findFile(name) ?: folder.createFile("text/x-vcard", name)
                 ?: error("création du fichier impossible")
             val count = context.contentResolver.openOutputStream(file.uri, "wt")?.use { exportAll(context, it) }
                 ?: error("ouverture du fichier refusée")
-            remember(context, "Export automatique : $count contact(s) (${scopeLabel(context)}) dans $name.")
+            remember(context, "Sauvegarde automatique : $count contact(s) (${scopeLabel(context)}) dans $name.")
         } catch (error: Exception) {
             // On ne réessaie qu'à la période suivante pour ne pas relancer l'export à chaque sync.
-            remember(context, "Export automatique impossible : ${error.message ?: error.javaClass.simpleName}")
+            remember(context, "Sauvegarde automatique impossible : ${error.message ?: error.javaClass.simpleName}")
         }
     }
 

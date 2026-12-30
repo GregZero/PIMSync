@@ -29,7 +29,10 @@ import java.util.UUID
  * on envoie d'abord les modifications locales (DIRTY), puis on applique le journal.
  */
 class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreadedSyncAdapter(context, true, false) {
-    override fun onPerformSync(account: Account, extras: Bundle, authority: String, provider: ContentProviderClient, syncResult: SyncResult) {
+    override fun onPerformSync(account: Account, extras: Bundle, authority: String, provider: ContentProviderClient, syncResult: SyncResult) =
+        Busy.sync(authority, "Synchronisation de l’agenda…") { synchronize(account, syncResult) }
+
+    private fun synchronize(account: Account, syncResult: SyncResult) {
         val preferences = context.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE)
         // Tant que l'utilisateur n'a pas activé l'agenda, Android peut lancer ce synchroniseur : on ne fait rien.
         if (!preferences.getBoolean(PimSyncCalendar.PREFERENCE_ENABLED, false)) return

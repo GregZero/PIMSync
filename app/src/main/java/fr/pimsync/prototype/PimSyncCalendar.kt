@@ -323,6 +323,7 @@ object PimSyncCalendar {
         }
 
     fun requestSync() {
+        Busy.syncRequested(CalendarContract.AUTHORITY)
         android.content.ContentResolver.requestSync(PimSyncAccount.account(), CalendarContract.AUTHORITY, android.os.Bundle().apply {
             putBoolean(android.content.ContentResolver.SYNC_EXTRAS_MANUAL, true)
             putBoolean(android.content.ContentResolver.SYNC_EXTRAS_EXPEDITED, true)

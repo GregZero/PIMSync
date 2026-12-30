@@ -26,8 +26,7 @@ class ContactConflictsUi(private val activity: Activity) {
     private val preferences = activity.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE)
 
     fun show() {
-        toast("Lecture du journal PIMSync…")
-        withEngine({ engine -> loadConflicts(engine) }) { conflicts ->
+        withEngine("Recherche des conflits…", { engine -> loadConflicts(engine) }) { conflicts ->
             if (conflicts.isEmpty()) {
                 ConflictNotifier.update(activity, preferences, emptySet())
                 AlertDialog.Builder(activity)
@@ -103,7 +102,7 @@ class ContactConflictsUi(private val activity: Activity) {
     }
 
     private fun resolve(conflict: Conflict, chosen: Operation) {
-        withEngine({ engine ->
+        withEngine("Enregistrement de ton choix…", { engine ->
             // The journal may have changed since the list was shown; never resolve a conflict the user has not seen.
             val state = engine.inspect(conflict.objectId).state
             val currentIds = (state as? ObjectState.Conflict)?.concurrentOperations?.map { it.operationId }?.toSet()
@@ -119,10 +118,7 @@ class ContactConflictsUi(private val activity: Activity) {
             Unit
         }) {
             if (preferences.getBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, false)) {
-                ContentResolver.requestSync(PimSyncAccount.account(), PimSyncAccount.AUTHORITY, Bundle().apply {
-                    putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
-                    putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
-                })
+                PimSyncSchedule.requestNow()
             }
             if (preferences.getBoolean(PimSyncCalendar.PREFERENCE_ENABLED, false)) PimSyncCalendar.requestSync()
             toast("Conflit résolu. Synchronisation demandée ; Syncthing transmettra le choix à l’autre téléphone.")
@@ -198,15 +194,15 @@ class ContactConflictsUi(private val activity: Activity) {
         return PimSyncEngine(SafOperationStore(activity.contentResolver, root, deviceId), deviceId)
     }
 
-    private fun <T> withEngine(work: (PimSyncEngine) -> T, done: (T) -> Unit) {
-        Thread({
+    private fun <T> withEngine(label: String, work: (PimSyncEngine) -> T, done: (T) -> Unit) {
+        Busy.thread("pimsync-conflicts", label) {
             val outcome = runCatching { work(openEngine()) }
             activity.runOnUiThread {
                 outcome
                     .onSuccess(done)
                     .onFailure { toast("Impossible : ${it.message ?: it.javaClass.simpleName}") }
             }
-        }, "pimsync-conflicts").start()
+        }
     }
 
     private fun toast(message: String) = Toast.makeText(activity, message, Toast.LENGTH_LONG).show()

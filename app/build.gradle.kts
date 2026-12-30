@@ -55,6 +55,8 @@ dependencies {
     implementation(project(":engine"))
     implementation("androidx.documentfile:documentfile:1.0.1")
     testImplementation("junit:junit:4.13.2")
+    // org.json est fourni par Android ; les tests JVM ont besoin d’une vraie implémentation.
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

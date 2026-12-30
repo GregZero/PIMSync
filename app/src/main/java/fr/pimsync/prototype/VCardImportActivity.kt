@@ -23,7 +23,7 @@ class VCardImportActivity : Activity() {
         }
         val sources = sharedUris(intent)
         val inlineText = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.contains("BEGIN:VCARD", ignoreCase = true) }
-        Thread({
+        Busy.thread("pimsync-vcf-read", "Lecture du fichier…") {
             val result = runCatching {
                 val texts = sources.map { uri ->
                     contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
@@ -33,7 +33,7 @@ class VCardImportActivity : Activity() {
             runOnUiThread {
                 result.onSuccess(::confirm).onFailure { finishWith("Fichier vCard illisible : ${it.message ?: it.javaClass.simpleName}") }
             }
-        }, "pimsync-vcf-read").start()
+        }
     }
 
     private fun confirm(cards: List<PimContactCard>) {
@@ -53,7 +53,7 @@ class VCardImportActivity : Activity() {
     }
 
     private fun import(cards: List<PimContactCard>) {
-        Thread({
+        Busy.thread("pimsync-vcf-import", "Import en cours…") {
             val adapter = PimSyncContactsSyncAdapter(applicationContext)
             var added = 0
             var lastError: String? = null
@@ -69,7 +69,7 @@ class VCardImportActivity : Activity() {
             val message = "$added contact(s) ajouté(s) à PIMSync." +
                 (lastError?.let { " ${cards.size - added} échec(s) : $it" } ?: "")
             runOnUiThread { finishWith(message) }
-        }, "pimsync-vcf-import").start()
+        }
     }
 
     private fun sharedUris(intent: Intent): List<Uri> = when (intent.action) {

@@ -4,7 +4,18 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Interface et réglages (30 décembre 2026, non publié, à valider)
+## Correctif du mot de passe, chenillard et rapidité (30 décembre 2026, non publié, à valider)
+
+- APK 0.2.50 : ajouter un mot de passe échouait toujours (« no permission to read the sync stats »). Il manquait la permission `READ_SYNC_STATS`, accordée d'office par Android. L'erreur survenait avant toute écriture : aucun agenda n'a été modifié.
+- **Chenillard** : une barre animée et un texte (« Création de l'agenda… », « Synchronisation des contacts… ») s'affichent sous le titre pendant toute action ou synchro ; les boutons réagissent dès l'appui.
+- **Rapidité** : chaque action relisait tout le journal, fichier par fichier. Le dossier est maintenant lu en une requête par répertoire, et les opérations déjà lues restent en mémoire tant que l'appli tourne. Sur un journal d'essai de 200 opérations : 829 requêtes et 203 ouvertures de fichiers avant, 7 et 4 après, avec le même résultat. La première lecture après l'ouverture de l'appli reste la plus longue.
+- Un dossier partagé qui ne répond pas donne une erreur, au lieu d'être pris pour un journal vide.
+- L'export automatique s'appelle **Sauvegarde automatique**. Les interrupteurs « Inclure tous les comptes / agendas » précisent qu'ils valent pour la sauvegarde et l'export manuel ; les fichiers ne sont pas chiffrés, agendas privés déverrouillés compris (décision de Greg : les laisser inclus).
+- Les APK de test des branches de travail `claude/*` sont publiées sur la page Releases, comme celles de `feature/claude-dev` : elles n'expirent plus après 14 jours.
+- Barre d'état : l'heure et les icônes du téléphone étaient blanches sur fond clair, elles sont maintenant sombres.
+- Le chiffrement est isolé dans `CalendarProtection`, avec 3 tests (agenda existant, conflit, interruption puis reprise).
+
+## Interface et réglages (30 décembre 2026, APK 0.2.50, à valider)
 
 - L'onglet **Accueil** s'appelle **Contact** ; son compteur et son bandeau de conflits ne concernent plus que les contacts (ceux de l'agenda sont dans l'onglet Agenda).
 - La version est affichée en haut, à côté de PIMSync.

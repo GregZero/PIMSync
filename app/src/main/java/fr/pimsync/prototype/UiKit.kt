@@ -4,7 +4,9 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
@@ -36,6 +38,13 @@ object UiKit {
             stroke?.let { setStroke(dp(1), it) }
         }
 
+    /** Même forme que [rounded], avec un effet visible dès l'appui. */
+    fun Context.pressable(fill: Int, radiusDp: Int, stroke: Int? = null, ripple: Int = 0x332453B8): RippleDrawable =
+        RippleDrawable(ColorStateList.valueOf(ripple), rounded(fill, radiusDp, stroke), null)
+
+    /** Effet d'appui pour une ligne posée dans une carte. */
+    fun rowRipple() = RippleDrawable(ColorStateList.valueOf(0x222453B8), null, ColorDrawable(Color.WHITE))
+
     fun matchWidth(topMarginPx: Int = 0) = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
     ).apply { topMargin = topMarginPx }
@@ -64,7 +73,7 @@ object UiKit {
         isAllCaps = false
         textSize = 16f
         setTextColor(Color.WHITE)
-        background = rounded(ACCENT, 26)
+        background = pressable(ACCENT, 26, null, 0x55FFFFFF)
         minHeight = dp(52)
         stateListAnimator = null
         setOnClickListener { action() }
@@ -75,7 +84,7 @@ object UiKit {
         isAllCaps = false
         textSize = 15f
         setTextColor(TEXT)
-        background = rounded(CARD, 14, BORDER)
+        background = pressable(CARD, 14, BORDER)
         minHeight = dp(52)
         gravity = Gravity.CENTER_VERTICAL or Gravity.START
         setPadding(dp(16), 0, dp(16), 0)
@@ -92,7 +101,7 @@ object UiKit {
     fun Context.switchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = rounded(CARD, 14, BORDER)
+        background = pressable(CARD, 14, BORDER)
         minimumHeight = dp(64)
         setPadding(dp(16), dp(10), dp(14), dp(10))
         val toggle = Switch(context).apply {
@@ -115,7 +124,7 @@ object UiKit {
     fun Context.actionRow(title: String, subtitle: String, subtitleView: TextView = text(subtitle, 13f, MUTED), action: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = rounded(CARD, 14, BORDER)
+        background = pressable(CARD, 14, BORDER)
         minimumHeight = dp(64)
         setPadding(dp(16), dp(10), dp(14), dp(10))
         isClickable = true

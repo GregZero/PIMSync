@@ -58,7 +58,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 | 2 quater | Nouvel écran principal à onglets (proposition A), écran « Déplacer vers PIMSync », export .vcf manuel et automatique, raccourcis de l'icône | Codé le 11 décembre sur `claude/project-thread-cl99tp` (au-dessus de la PR 1), pas encore publié |
 | 3 | Adresses : corriger le décalage rue / boîte postale / quartier dans le mappage Android | À faire (à vérifier avec une adresse sur deux téléphones) |
 | 4 | Photos des contacts : les prendre en charge dans le codec et ne plus les effacer | À faire |
-| 5 | Lectures SAF : lire le journal une fois par synchronisation et garder un index | À faire |
+| 5 | Lectures SAF : lire le journal une fois par synchronisation et garder un index | Partiel le 30 décembre : mémoire tant que l’appli tourne ; index conservé entre deux ouvertures à faire |
 | 6 | Verrou entre la synchronisation automatique et les écrans | À faire |
 | 7 | Fusion champ par champ dans l’écran de conflit | À faire |
 | 8 | Lever la limite `pimsync-test-*` pour de vrais contacts | À faire |
