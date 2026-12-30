@@ -21,6 +21,7 @@ class ContactImportUi(private val context: Context) {
                 type == null -> "Téléphone"
                 type.contains("sim", ignoreCase = true) -> "Carte SIM" + (name?.let { " ($it)" } ?: "")
                 type == "com.google" -> "Google — $name"
+                type.contains("whatsapp", ignoreCase = true) -> "WhatsApp"
                 else -> "${name ?: type} ($type)"
             }
 

@@ -16,7 +16,11 @@ data class CalendarDef(val objectId: String, val name: String, val color: Int, v
 }
 
 /** Ce que fait cet appareil d'un agenda : réglage local, jamais synchronisé. */
-enum class CalendarMode(val label: String) { EDITABLE("modifiable"), READ_ONLY("lecture seule"), HIDDEN("masqué") }
+enum class CalendarMode(val label: String, val explanation: String) {
+    EDITABLE("modifiable", "Tu peux ajouter et changer des événements dans les applications du téléphone"),
+    READ_ONLY("lecture seule", "Tu vois les événements dans les applications du téléphone, sans pouvoir les changer"),
+    HIDDEN("masqué", "L’agenda n’apparaît pas dans les applications du téléphone")
+}
 
 object CalendarDefs {
     const val PREFIX = "pimsync-calendar-"
@@ -97,6 +101,18 @@ object EventPayload {
         val ics = ICalendarCodec.encode(series, stampMillis, calendarId)
         return if (key == null) ics else ENC + calendarId + ":" + CalendarCrypto.encrypt(key, ics)
     }
+
+    /** Chiffre telle quelle une charge utile en clair (mot de passe ajouté après la création de l'agenda). */
+    fun encryptClear(payload: String, key: ByteArray): String {
+        require(!isEncrypted(payload)) { "Événement déjà chiffré" }
+        return ENC + calendarOf(payload) + ":" + CalendarCrypto.encrypt(key, payload)
+    }
+
+    /** Charge utile en clair, ou null si la clé n'est pas la bonne. */
+    fun decryptToClear(payload: String, key: ByteArray): String? =
+        if (!isEncrypted(payload)) payload
+        else runCatching { CalendarCrypto.decrypt(key, payload.removePrefix(ENC).substringAfter(':')) }.getOrNull()
+            ?.takeIf { calendarOf(it) == calendarOf(payload) }
 
     fun isEncrypted(payload: String) = payload.startsWith(ENC)
 

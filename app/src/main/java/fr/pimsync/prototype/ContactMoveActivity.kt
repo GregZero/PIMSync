@@ -76,6 +76,7 @@ class ContactMoveActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(48), dp(48)))
             addView(text("Déplacer vers PIMSync", 20f, bold = true))
         })
+        root.addView(BusyBar(this), UiKit.matchWidth())
         root.addView(text("Depuis quel compte ?", 13f, UiKit.MUTED).apply { setPadding(dp(4), dp(8), 0, dp(8)) })
         chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(HorizontalScrollView(this).apply {
@@ -140,7 +141,7 @@ class ContactMoveActivity : Activity() {
     }
 
     private fun loadAccounts() {
-        Thread({
+        Busy.thread("pimsync-move-load", "Lecture des contacts…") {
             val result = runCatching { importer.loadAccounts() }
             runOnUiThread {
                 result.onSuccess { found ->
@@ -149,7 +150,7 @@ class ContactMoveActivity : Activity() {
                     select(found.firstOrNull())
                 }.onFailure { empty.text = "Lecture des contacts impossible : ${it.message ?: it.javaClass.simpleName}" }
             }
-        }, "pimsync-move-load").start()
+        }
     }
 
     private fun renderChips() {
@@ -231,7 +232,7 @@ class ContactMoveActivity : Activity() {
     private fun execute(selected: List<ContactImportUi.SourceContact>, move: Boolean) {
         go.isEnabled = false
         go.text = "En cours…"
-        Thread({
+        Busy.thread("pimsync-move", "Copie des contacts…") {
             val message = runCatching { importer.importContacts(selected, move) }
                 .getOrElse { "Import impossible : ${it.message ?: it.javaClass.simpleName}" }
             runOnUiThread {
@@ -240,7 +241,7 @@ class ContactMoveActivity : Activity() {
                     .setOnCancelListener { finish() }
                     .show()
             }
-        }, "pimsync-move").start()
+        }
     }
 
     private fun pickVcf() = startActivityForResult(ContactImport.vcfPickerIntent(), REQUEST_VCF)

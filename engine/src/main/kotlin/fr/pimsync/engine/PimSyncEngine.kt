@@ -36,20 +36,15 @@ class PimSyncEngine(
 
     fun inspectAll(): List<ObjectInspection> {
         val read = store.readAll()
-        val unique = uniqueOperations(read.operations)
-        return unique.asSequence()
-            .map { it.objectId }
-            .distinct()
-            .sorted()
-            .map { objectId ->
+        return uniqueOperations(read.operations).groupBy { it.objectId }.toSortedMap()
+            .map { (objectId, history) ->
                 ObjectInspection(
                     objectId = objectId,
-                    state = resolve(unique.filter { it.objectId == objectId }),
+                    state = resolve(history),
                     invalidRecords = read.invalidRecords,
                     ignoredRecords = read.ignoredRecords
                 )
             }
-            .toList()
     }
 
     fun upsert(objectId: String, payload: String): Operation = appendNew(objectId, OperationKind.UPSERT, payload)

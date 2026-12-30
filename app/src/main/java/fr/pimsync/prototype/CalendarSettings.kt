@@ -18,6 +18,13 @@ object CalendarSettings {
     fun key(context: Context, defId: String): ByteArray? =
         prefs(context).getString("calendar_key_$defId", null)?.let { runCatching { CalendarCrypto.keyFromText(it) }.getOrNull() }
 
+    /**
+     * Clé valable pour l'état actuel de l'agenda. Après un retrait puis un nouveau mot de passe, un téléphone garde
+     * l'ancienne clé : elle ne doit ni ouvrir l'agenda ni servir à chiffrer.
+     */
+    fun key(context: Context, def: CalendarDef): ByteArray? =
+        if (def.isPrivate) key(context, def.objectId)?.takeIf { CalendarCrypto.matches(it, def.check) } else null
+
     fun setKey(context: Context, defId: String, key: ByteArray?) {
         prefs(context).edit().apply {
             if (key == null) remove("calendar_key_$defId") else putString("calendar_key_$defId", CalendarCrypto.keyToText(key))
@@ -28,5 +35,5 @@ object CalendarSettings {
 
     /** Agenda affiché sur cet appareil ? (masqué, ou privé sans le bon mot de passe : non). */
     fun visible(context: Context, def: CalendarDef): Boolean =
-        mode(context, def.objectId) != CalendarMode.HIDDEN && (!def.isPrivate || key(context, def.objectId) != null)
+        mode(context, def.objectId) != CalendarMode.HIDDEN && (!def.isPrivate || key(context, def) != null)
 }

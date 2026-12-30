@@ -28,7 +28,12 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
         authority: String,
         provider: ContentProviderClient,
         syncResult: SyncResult
-    ) {
+    ) = Busy.sync(authority, "Synchronisation des contacts…") {
+            synchronize(account, syncResult)
+            PimSyncSchedule.noteRun(context, authority, extras)
+        }
+
+    private fun synchronize(account: Account, syncResult: SyncResult) {
         try {
             check(context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED &&
                 context.checkSelfPermission(android.Manifest.permission.WRITE_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -56,7 +61,7 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
             val conflictCount = inspections.count { it.state is ObjectState.Conflict }
             val contactCount = countAccountContacts(account)
             val conflictNotice = if (conflictCount > 0) {
-                " ATTENTION : $conflictCount conflit(s) de contact à résoudre (bandeau « conflits à régler » de l’accueil)."
+                " ATTENTION : $conflictCount conflit(s) de contact à résoudre (bandeau « conflits à régler » de l’onglet Contact)."
             } else {
                 ""
             }
@@ -72,7 +77,7 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
                 .putInt(PimSyncAccount.PREFERENCE_CONFLICT_COUNT, conflictCount)
                 .putBoolean(PimSyncAccount.PREFERENCE_LAST_SYNC_OK, true)
                 .apply()
-            ContactExport.runIfDue(context)
+            Backup.runIfDue(context)
             saveSyncResult(
                 "Réussite — journal : $journalCount contact(s) actif(s) de test ; Contacts Android : " +
                     "$contactCount fiche(s) dans le compte PIMSync.$conflictNotice$quarantineNotice"
