@@ -77,9 +77,24 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 
 - **0.2** : agenda complet (calendrier synchronisé, plusieurs agendas, privé, anniversaires, .ics), puis validation sur deux téléphones.
 - **0.3** : fiabilité et vrais contacts (priorités 3 à 8 : adresses, photos, index SAF, verrou, fusion, fin de `pimsync-test-*`).
+- **0.3 bis** (proposé le 30 décembre 2026, ordre à valider) : dossiers **Personnel** et **Commun** avec Syncthing, voir ci-dessous.
 - **0.4** : tâches (VTODO, compatibles Tasks.org).
-- **0.5** : plusieurs dossiers sources, dont Google Drive et ses dossiers partagés. À étudier : l'appli Drive Android ne garde pas de copie locale et ne laisse pas choisir un dossier entier (API Drive dans PIMSync, ou appli de synchro type FolderSync).
+- **0.5** : Google Drive pour Personnel et Commun, avec mot de passe de lecture facultatif. À étudier : l'appli Drive Android ne garde pas de copie locale et ne laisse pas choisir un dossier entier (API Drive dans PIMSync, ou appli de synchro type FolderSync).
 - **Ensuite** : chiffrement de tout le journal, publication depuis `main`.
+
+### Personnel et Commun (modèle décrit par Greg le 30 décembre 2026, rien n'est codé)
+
+- **Personnel** : un dossier par utilisateur, pour synchroniser ses propres appareils. C'est le dossier unique actuel, gardé tel quel (même journal, mêmes identifiants).
+- **Commun** : un second partage Syncthing, distinct et hors de Personnel, choisi à part dans PIMSync, où chacun publie une copie tenue à jour des contacts et des agendas qu'il partage.
+- **Lecture seule par défaut** : PIMSync ignore toute opération qui ne vient ni du propriétaire ni d'une personne ayant le mot de passe de modification. Le mode « lecture seule » actuel est un réglage local et n'y suffit pas.
+- **Mot de passe de modification** (principe validé par Greg le 30 décembre 2026) : un par agenda partagé, un par personne pour l'ensemble de ses contacts. Une paire de clés par élément protégé, clé privée chiffrée par le mot de passe, clé publique lisible par tous. Chaque opération est signée, et ceux qui n'ont pas le mot de passe peuvent quand même vérifier la signature. Les opérations non autorisées sont écartées avant le moteur.
+- **Mot de passe de lecture** (facultatif) : le chiffrement des agendas privés, étendu aux contacts. Utile surtout avec Google Drive.
+- **Ne plus partager** : retire l'élément à la prochaine synchro des autres ; l'historique du dossier et les copies déjà faites restent.
+- **Doublons** : contact reconnu au numéro ou à l'e-mail, une seule fiche affichée (la sienne d'abord), sans fusion.
+- **Un fichier illisible dans Commun ne doit pas bloquer la synchro de Personnel** (aujourd'hui, un fichier incomplet arrête tout le journal).
+- **Passage** : Commun démarre vide, on y publie seulement ce qu'on coche ; aucun fichier existant n'est déplacé ni supprimé. Le dossier actuel n'est partagé qu'entre les appareils de Greg (confirmé le 30 décembre 2026) : aucun proche n'a reçu son historique.
+
+À trancher : champ « Notes » non partagé par défaut (proposé).
 
 ## Questions ouvertes
 
