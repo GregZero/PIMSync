@@ -9,7 +9,7 @@ import java.io.OutputStream
  * Export des contacts en un seul fichier .vcf (vCard 3.0) : compte PIMSync seul, ou tous les comptes
  * (Google, SIM, téléphone…) au choix de l'utilisateur, en lecture seule.
  * Les photos ne sont pas exportées : le codec ne les gère pas encore.
- * Sert à l'export manuel et à la sauvegarde ([Backup]).
+ * Sert à l'export manuel ; la sauvegarde ([Backup]) range chaque compte à part.
  */
 object ContactExport {
     const val PREFERENCE_LAST_TIME = "export_last_time"
@@ -48,10 +48,9 @@ object ContactExport {
     }
 
     /** Écrit les fiches dans [out] (tous les comptes ou PIMSync seul selon le réglage). Bloquant. Renvoie leur nombre. */
-    fun exportAll(context: Context, out: OutputStream): Int {
+    fun exportAll(context: Context, out: OutputStream, all: Boolean = allAccounts(context)): Int {
         val account = PimSyncAccount.account()
         val adapter = PimSyncContactsSyncAdapter(context.applicationContext)
-        val all = allAccounts(context)
         val rows = mutableListOf<RawRow>()
         context.contentResolver.query(
             ContactsContract.RawContacts.CONTENT_URI,

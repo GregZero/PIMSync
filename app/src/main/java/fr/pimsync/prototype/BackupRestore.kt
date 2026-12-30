@@ -74,6 +74,27 @@ object BackupRestore {
 
     fun apply(engine: PimSyncEngine, plan: Plan) = plan.writes.forEach { engine.upsertFromBase(it.objectId, it.payload, it.base) }
 
+    /** Contacts d'un autre compte à copier : ni déjà dans PIMSync, ni en double entre deux comptes (Google et WhatsApp…). */
+    fun newContacts(existing: List<PimContactCard>, candidates: List<PimContactCard>): List<PimContactCard> {
+        val known = existing.groupByTo(mutableMapOf(), ::nameKey)
+        return candidates.filter { card ->
+            val sameName = known.getOrPut(nameKey(card)) { mutableListOf() }
+            sameName.none { samePerson(it, card) }.also { if (it) sameName += card }
+        }
+    }
+
+    private fun nameKey(card: PimContactCard) = card.displayName.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    /** À nom égal : un numéro ou une adresse en commun, ou rien d'autre que le nom à ajouter. */
+    private fun samePerson(known: PimContactCard, card: PimContactCard): Boolean {
+        val reach = reach(card)
+        return reach.isEmpty() || reach.any(reach(known)::contains)
+    }
+
+    /** 06 12…, +33 6 12… et 0033 6 12… désignent le même numéro : on compare les 9 derniers chiffres. */
+    private fun reach(card: PimContactCard): Set<String> =
+        (card.phones.map { it.filter(Char::isDigit).takeLast(9) } + card.emails.map { it.trim().lowercase() }).filter { it.isNotEmpty() }.toSet()
+
     /** Clés sauvegardées utiles ici : l'agenda existe, est privé, la clé est la bonne et ce téléphone ne l'a pas déjà. */
     fun usableKeys(live: List<ObjectInspection>, saved: Map<String, String>, hasKey: (CalendarDef) -> Boolean): Map<String, ByteArray> =
         live.mapNotNull { inspection ->

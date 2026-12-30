@@ -410,7 +410,7 @@ class MainActivity : Activity() {
 
         addView(sectionTitle("Contact"))
         addView(actionRow("Activer les contacts PIMSync", "Crée le compte sur ce téléphone et synchronise") { enablePimSyncAccount() }, UiKit.matchWidth())
-        addView(switchRow("Inclure tous les comptes", "Sauvegarde et export : Google, SIM… ou, si désactivé, PIMSync seul",
+        addView(switchRow("Inclure tous les comptes", "Export manuel : Google, SIM… ou, si désactivé, PIMSync seul",
             ContactExport.allAccounts(this@MainActivity)) { on ->
             preferences.edit().putBoolean(ContactExport.PREFERENCE_ALL_ACCOUNTS, on).apply()
         }, UiKit.matchWidth(dp(8)))
@@ -419,7 +419,7 @@ class MainActivity : Activity() {
         addView(sectionTitle("Agenda"))
         addView(actionRow("Activer l’agenda PIMSync", "Crée l’agenda sur ce téléphone et synchronise") { enableCalendar() }, UiKit.matchWidth())
         addView(actionRow("Gérer les agendas", "Couleurs, droits, mot de passe, anniversaires") { openCalendarManager() }, UiKit.matchWidth(dp(8)))
-        addView(switchRow("Inclure tous les agendas", "Sauvegarde et export : Google, Samsung… ou, si désactivé, PIMSync seul",
+        addView(switchRow("Inclure tous les agendas", "Export manuel : Google, Samsung… ou, si désactivé, PIMSync seul",
             CalendarExport.allCalendars(this@MainActivity)) { on ->
             preferences.edit().putBoolean(CalendarExport.PREFERENCE_ALL_CALENDARS, on).apply()
         }, UiKit.matchWidth(dp(8)))

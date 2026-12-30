@@ -19,12 +19,13 @@ import java.util.Date
  * Les événements sont créés « à envoyer » : la synchro suivante les inscrit au journal.
  */
 object CalendarImport {
-    /** Ajoute les séries ; ignore celles dont l'UID existe déjà dans PIMSync (réimport du même fichier). Bloquant. */
-    fun addSeries(context: Context, all: List<PimEventSeries>): Pair<Int, Int> {
+    /** Ajoute les séries ; ignore celles dont l'UID existe déjà dans un agenda PIMSync ou dans [alreadyKnown]. Bloquant. */
+    fun addSeries(context: Context, all: List<PimEventSeries>, alreadyKnown: Set<String> = emptySet()): Pair<Int, Int> {
         val calendarId = PimSyncCalendar.importTarget(context)
-        val known = mutableSetOf<String>()
+        val known = alreadyKnown.toMutableSet()
+        val ours = PimSyncCalendar.ourCalendars(context).filterValues { PimSyncCalendar.defIdOf(it) != null }.keys + calendarId
         context.contentResolver.query(Events.CONTENT_URI, arrayOf(Events.UID_2445),
-            "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = 0", arrayOf(calendarId.toString()), null
+            "${Events.CALENDAR_ID} IN (${ours.joinToString(",")}) AND ${Events.DELETED} = 0", null, null
         )?.use { c -> while (c.moveToNext()) c.getString(0)?.let(known::add) }
         var added = 0
         var skipped = 0

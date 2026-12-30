@@ -133,4 +133,36 @@ class BackupTest {
         assertEquals(1, restore(engine, saved, changed = true, key = key).writes.size)
         assertEquals("Alien", EventPayload.unwrap(payload(engine, "pimsync-event-1")) { null }!!.master.title)
     }
+
+    @Test
+    fun otherAccountsKeepTheirNameInsideTheArchiveOnly() {
+        val others = listOf(BackupOther("Google — a@example.invalid", BackupOther.Kind.CONTACTS, 1, "un".toByteArray()),
+            BackupOther("WhatsApp", BackupOther.Kind.CONTACTS, 2, "deux".toByteArray()), BackupOther("Travail", BackupOther.Kind.CALENDAR, 3, "trois".toByteArray()))
+        val bytes = zip(BackupContent("tel-a", 1L, emptyList(), emptyMap(), others = others), "motdepasse")
+        assertFalse(bytes.toString(Charsets.ISO_8859_1).contains("example.invalid"))
+        val read = BackupArchive.read(bytes.inputStream(), "motdepasse".toCharArray())
+        assertEquals(others.map { listOf(it.label, it.kind, it.count, String(it.bytes)) }, read.others.map { listOf(it.label, it.kind, it.count, String(it.bytes)) })
+        assertTrue(read.contactsVcf == null && BackupArchive.engineOf(read).inspectAll().isEmpty())
+    }
+
+    @Test
+    fun otherContactsAreCopiedOnlyOnce() {
+        fun card(name: String, phones: List<String> = emptyList(), emails: List<String> = emptyList()) = PimContactCard(name, phones, emails)
+        val known = listOf(card("Zoé Martin", listOf("06 12 34 56 78")))
+        val found = BackupRestore.newContacts(known, listOf(
+            card("zoé  martin", listOf("+33612345678")), // déjà dans PIMSync
+            card("Zoé Martin", listOf("0700000000")), // homonyme : autre numéro
+            card("Paul", listOf("0611111111")), card("Paul", listOf("+33 6 11 11 11 11")), // Google puis WhatsApp
+            card("Paul"), card("Léa", emails = listOf("LEA@example.invalid"))))
+        assertEquals(listOf("Zoé Martin", "Paul", "Léa"), found.map { it.displayName })
+        assertEquals(emptyList<PimContactCard>(), BackupRestore.newContacts(known + found, found))
+    }
+
+    @Test
+    fun eventsWithoutIdentifierStaySeparate() {
+        fun series(title: String) = PimEventSeries(PimEvent(uid = "", title = title, startMillis = 0, endMillis = 3_600_000))
+        val all = listOf("Dentiste", "Garage").map { BackupSources.withUid(series(it)) }
+        assertEquals(2, ICalendarCodec.decode(ICalendarCodec.encodeCalendar(all, 0L)).size)
+        assertEquals(all[0], BackupSources.withUid(series("Dentiste")))
+    }
 }

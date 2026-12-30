@@ -5,10 +5,15 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import fr.pimsync.prototype.UiKit.actionRow
 import fr.pimsync.prototype.UiKit.dp
@@ -35,11 +40,11 @@ class BackupUi(private val activity: Activity, private val say: (String) -> Unit
         row(actionRow("Sauvegarde automatique", "", period) { choosePeriod() }, 0)
         row(actionRow("Dossier de sauvegarde", "", folder) { chooseFolder() })
         row(actionRow("Mot de passe (facultatif)", "", password) { choosePassword() })
+        row(actionRow("Contenu de la sauvegarde", "Choisir les comptes et agendas à inclure") { chooseContent() })
         row(actionRow("Sauvegarder maintenant", "", last) { saveNow() })
         row(actionRow("Restaurer une sauvegarde", "Choisir une archive PIMSync (.zip)") { pickArchive() })
         page.addView(text(
-            "Chaque archive contient les contacts (.vcf), les agendas (.ics), l’historique et les réglages de PIMSync. " +
-                "Les ${Backup.KEPT} dernières sont gardées. Choisis un dossier protégé, hors du dossier Syncthing de PIMSync. " +
+            "Les ${Backup.KEPT} dernières sauvegardes de cet appareil sont gardées ; renomme une archive pour la garder toujours. Choisis un dossier protégé, hors du dossier Syncthing de PIMSync. " +
                 "Sans mot de passe, tout y est lisible, même un agenda privé déverrouillé ici.",
             13f, UiKit.MUTED
         ).apply { setPadding(dp(4), dp(8), dp(4), 0) })
@@ -119,6 +124,70 @@ class BackupUi(private val activity: Activity, private val say: (String) -> Unit
         }
     }
 
+    /** Vaut pour la sauvegarde automatique et pour « Sauvegarder maintenant ». */
+    private fun chooseContent() {
+        Busy.thread("pimsync-backup-sources", "Lecture des comptes…") {
+            val result = runCatching { BackupSources.others(activity.applicationContext) }
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                val others = result.getOrElse { say("Lecture des comptes impossible : ${it.message ?: it.javaClass.simpleName}"); return@runOnUiThread }
+                fun box(id: String, label: String, detail: String) = Box(id, label, detail, BackupSources.isIncluded(activity, id))
+                val sections = listOf(
+                    "PIMSync" to listOf(
+                        box(BackupSources.CONTACTS, "Contacts PIMSync", "Avec leur historique"),
+                        box(BackupSources.CALENDARS, "Agendas PIMSync", "Avec leur historique"),
+                        box(BackupSources.SETTINGS, "Réglages de PIMSync", "Fréquence, droits par agenda…")),
+                    "Contacts des autres comptes" to others.filter { it.kind == BackupOther.Kind.CONTACTS }.map { box(it.id, it.label, "${it.count} contact(s)") },
+                    "Autres agendas" to others.filter { it.kind == BackupOther.Kind.CALENDAR }.map { box(it.id, it.label, "${it.count} événement(s)") }
+                )
+                choose("Que sauvegarder ?", "Ce choix vaut pour la sauvegarde automatique et pour « Sauvegarder maintenant ». Il ne change pas l’export.", sections, "Enregistrer") { checked ->
+                    BackupSources.save(activity, sections.flatMap { it.second }.map { it.id }, checked)
+                    say("Contenu de la sauvegarde enregistré.")
+                }
+            }
+        }
+    }
+
+    /** [option] : précise la restauration sans rien restaurer à elle seule. */
+    private class Box(val id: String, val label: String, val detail: String, val checked: Boolean, val option: Boolean = false)
+
+    /** Fenêtre à cases à cocher, par rubrique. Il faut au moins un élément coché pour valider. */
+    private fun choose(title: String, note: String, sections: List<Pair<String, List<Box>>>, action: String, done: (Set<String>) -> Unit) {
+        val views = mutableListOf<Pair<Box, CheckBox>>()
+        val list = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(activity.dp(24), activity.dp(4), activity.dp(20), 0)
+            addView(activity.text(note, 14f, UiKit.MUTED))
+            sections.filter { it.second.isNotEmpty() }.forEach { (name, boxes) ->
+                addView(activity.sectionTitle(name))
+                boxes.forEach { box ->
+                    val view = CheckBox(activity).apply {
+                        text = SpannableString("${box.label}\n${box.detail}").apply {
+                            setSpan(RelativeSizeSpan(0.85f), box.label.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                            setSpan(ForegroundColorSpan(UiKit.MUTED), box.label.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }
+                        textSize = 16f
+                        setTextColor(UiKit.TEXT)
+                        buttonTintList = UiKit.checkedTint()
+                        minHeight = activity.dp(56)
+                        isChecked = box.checked
+                    }
+                    views += box to view
+                    addView(view, UiKit.matchWidth())
+                }
+            }
+        }
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(title)
+            .setView(ScrollView(activity).apply { addView(list) })
+            .setPositiveButton(action) { _, _ -> done(views.filter { it.second.isChecked }.map { it.first.id }.toSet()) }
+            .setNegativeButton("Annuler", null)
+            .show()
+        fun update() { dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = views.any { !it.first.option && it.second.isChecked } }
+        views.forEach { it.second.setOnCheckedChangeListener { _, _ -> update() } }
+        update()
+    }
+
     private fun pickArchive() {
         if (preferences.getString("tree_uri", null) == null) { say("Choisis d’abord le dossier partagé PIMSync, puis restaure la sauvegarde."); return }
         activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -170,29 +239,36 @@ class BackupUi(private val activity: Activity, private val say: (String) -> Unit
     private fun confirm(content: BackupContent) {
         val saved = BackupArchive.engineOf(content).inspectAll().filter { it.state !is fr.pimsync.engine.ObjectState.Deleted }
         fun count(prefix: String) = saved.count { it.objectId.startsWith(prefix) }
-        val changedToo = CheckBox(activity).apply { text = "Revenir aussi sur ce qui a été modifié ou supprimé depuis" }
-        val settings = CheckBox(activity).apply { text = "Reprendre les réglages de la sauvegarde"; isChecked = true }
-        AlertDialog.Builder(activity)
-            .setTitle("Restaurer cette sauvegarde ?")
-            .setMessage(
-                "Du ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(content.createdAtMillis))}, appareil ${content.device} : " +
-                    "${count(PimSyncContactsSyncAdapter.TEST_CONTACT_PREFIX)} contact(s) PIMSync, ${count(PimSyncCalendar.EVENT_PREFIX)} événement(s).\n\n" +
-                    "Ce qui manque dans PIMSync sera ajouté, sur tous tes appareils. Rien n’est effacé.\n\n" +
-                    "Les contacts et agendas Google, SIM… ne sont pas restaurés ici : ouvre l’archive et importe contacts.vcf ou agendas.ics."
-            )
-            .setView(LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(activity.dp(18), 0, activity.dp(18), 0)
-                addView(changedToo); addView(settings)
-            })
-            .setPositiveButton("Restaurer") { _, _ -> restore(content, changedToo.isChecked, settings.isChecked) }
-            .setNegativeButton("Annuler", null)
-            .show()
+        val contacts = count(PimSyncContactsSyncAdapter.TEST_CONTACT_PREFIX)
+        val events = count(PimSyncCalendar.EVENT_PREFIX)
+        val calendars = count(CalendarDefs.PREFIX)
+        fun others(kind: BackupOther.Kind, unit: String) = content.others.mapIndexedNotNull { i, other ->
+            if (other.kind == kind) Box("$OTHER$i", other.label, "${other.count} $unit, à copier dans PIMSync", false) else null
+        }
+        // Coché d'avance : seulement ce qui revient à sa place. Le reste ajoute des copies ou change ce téléphone.
+        val sections = listOf(
+            "PIMSync" to listOfNotNull(
+                Box(BackupSources.CONTACTS, "Contacts PIMSync", "$contacts contact(s)", true).takeIf { contacts > 0 },
+                Box(BackupSources.CALENDARS, "Agendas PIMSync", "$events événement(s)", true).takeIf { events + calendars > 0 },
+                Box(CHANGED, "Annuler aussi les changements récents", "Revient sur ce qui a été modifié ou supprimé depuis", false, option = true)
+                    .takeIf { contacts + events + calendars > 0 },
+                Box(BackupSources.SETTINGS, "Réglages de PIMSync", "Remplace ceux de ce téléphone", false).takeIf { content.settings.isNotEmpty() }),
+            "Contacts des autres comptes" to others(BackupOther.Kind.CONTACTS, "contact(s)"),
+            "Autres agendas" to others(BackupOther.Kind.CALENDAR, "événement(s)")
+        )
+        if (sections.all { it.second.isEmpty() }) { say("Cette sauvegarde est vide."); return }
+        val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(content.createdAtMillis))
+        val copies = if (content.others.isEmpty()) "" else "\n\nLes autres comptes sont copiés dans PIMSync, donc sur tous tes appareils. " +
+            "Rien n’est écrit dans Google, WhatsApp ou la carte SIM. Ce qui est déjà dans PIMSync est ignoré."
+        choose("Que restaurer ?", "Sauvegarde du $date, appareil ${content.device}. Ce qui manque est ajouté, rien n’est effacé.$copies", sections, "Restaurer") { checked ->
+            restore(content, Backup.Choice(BackupSources.CONTACTS in checked, BackupSources.CALENDARS in checked, CHANGED in checked,
+                BackupSources.SETTINGS in checked, content.others.filterIndexed { i, _ -> "$OTHER$i" in checked }))
+        }
     }
 
-    private fun restore(content: BackupContent, includeChanged: Boolean, settings: Boolean) {
+    private fun restore(content: BackupContent, choice: Backup.Choice) {
         Busy.thread("pimsync-restore", "Restauration en cours, garde PIMSync ouvert…") {
-            val message = runCatching { Backup.restore(activity.applicationContext, content, includeChanged, settings) }
+            val message = runCatching { Backup.restore(activity.applicationContext, content, choice) }
                 .getOrElse { "Restauration interrompue : ${it.message ?: it.javaClass.simpleName}. Tu peux la relancer sans risque de doublon." }
             activity.runOnUiThread { say(message); changed() }
         }
@@ -210,6 +286,8 @@ class BackupUi(private val activity: Activity, private val say: (String) -> Unit
     companion object {
         private const val REQUEST_FOLDER = 50
         private const val REQUEST_ARCHIVE = 54
+        private const val CHANGED = "changements"
+        private const val OTHER = "autre-"
         private val PERIODS = listOf("Désactivée" to 0, "Chaque jour" to 1, "Chaque semaine" to 7, "Chaque mois" to 30)
     }
 }

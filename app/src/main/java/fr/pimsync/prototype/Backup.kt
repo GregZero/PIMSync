@@ -21,7 +21,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Sauvegarde : une archive datée par exécution dans le dossier choisi, les [KEPT] dernières de cet appareil sont gardées.
- * Elle part après une synchro, une fois par période, ou à la demande.
+ * Elle part après une synchro, une fois par période, ou à la demande, avec le contenu choisi dans [BackupSources].
  */
 object Backup {
     const val PREFERENCE_DAYS = "export_auto_days"
@@ -64,6 +64,7 @@ object Backup {
     }
 
     private fun write(context: Context): String {
+        fun included(id: String) = BackupSources.isIncluded(context, id)
         val preferences = prefs(context)
         val folder = preferences.getString(PREFERENCE_TREE, null)?.let { DocumentFile.fromTreeUri(context, Uri.parse(it)) }
             ?: error("aucun dossier de sauvegarde choisi.")
@@ -72,14 +73,19 @@ object Backup {
         val password = password(context)
         val device = DeviceIdentity.current(context, preferences)
         val now = System.currentTimeMillis()
+        val contacts = included(BackupSources.CONTACTS)
+        val calendars = included(BackupSources.CALENDARS)
         val content = BackupContent(
             device = device,
             createdAtMillis = now,
-            operations = store(context).readAll().operations,
-            settings = preferences.all.filter { (name, value) -> value != null && (name in SETTINGS || name.startsWith(MODE_PREFIX)) }.mapValues { it.value!! },
-            keys = preferences.all.filterKeys { it.startsWith(KEY_PREFIX) }.map { it.key.removePrefix(KEY_PREFIX) to it.value.toString() }.toMap(),
-            contactsVcf = if (granted(context, Manifest.permission.READ_CONTACTS)) export { ContactExport.exportAll(context, it) } else null,
-            calendarsIcs = if (PimSyncCalendar.hasPermissions(context)) export { CalendarExport.exportAll(context, it) } else null
+            operations = if (!contacts && !calendars) emptyList() else store(context).readAll().operations.filter {
+                if (isCalendar(it.objectId)) calendars else contacts
+            },
+            settings = if (!included(BackupSources.SETTINGS)) emptyMap() else preferences.all.filter { (name, value) -> value != null && (name in SETTINGS || name.startsWith(MODE_PREFIX)) }.mapValues { it.value!! },
+            keys = if (!calendars) emptyMap() else preferences.all.filterKeys { it.startsWith(KEY_PREFIX) }.map { it.key.removePrefix(KEY_PREFIX) to it.value.toString() }.toMap(),
+            contactsVcf = if (contacts && granted(context, Manifest.permission.READ_CONTACTS)) export { ContactExport.exportAll(context, it, all = false) } else null,
+            calendarsIcs = if (calendars && PimSyncCalendar.hasPermissions(context)) export { CalendarExport.exportAll(context, it, all = false) } else null,
+            others = BackupSources.others(context).filter { included(it.id) }.map { BackupOther(it.label, it.kind, it.count, it.read()) }
         )
         val prefix = "PIMSync-sauvegarde-$device-"
         val name = prefix + SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT).format(Date(now)) + ".zip"
@@ -91,7 +97,7 @@ object Backup {
             file.delete()
             throw error
         }
-        // Seulement nos propres archives, et seulement une fois la nouvelle écrite.
+        // Seulement les archives de cet appareil jamais renommées, et seulement une fois la nouvelle écrite.
         val mine = Regex(Regex.escape(prefix) + "\\d{4}-\\d{2}-\\d{2}-\\d{6}\\.zip")
         folder.listFiles().mapNotNull { doc -> doc.name?.takeIf(mine::matches)?.let { it to doc } }
             .sortedByDescending { it.first }.drop(KEPT).forEach { runCatching { it.second.delete() } }
@@ -113,17 +119,32 @@ object Backup {
     fun read(context: Context, uri: Uri, password: String?): BackupContent =
         context.contentResolver.openInputStream(uri)?.use { BackupArchive.read(it, password?.toCharArray()) } ?: error("fichier illisible.")
 
+    fun isCalendar(objectId: String) = objectId.startsWith(CalendarDefs.PREFIX) || objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)
+
+    /** Ce que l'utilisateur a coché. [others] : comptes et agendas à copier dans PIMSync, donc sur tous ses appareils. */
+    class Choice(val contacts: Boolean, val calendars: Boolean, val includeChanged: Boolean, val settings: Boolean, val others: List<BackupOther>)
+
     /** Bloquant. Renvoie le compte-rendu. */
-    fun restore(context: Context, content: BackupContent, includeChanged: Boolean, settings: Boolean): String {
+    fun restore(context: Context, content: BackupContent, choice: Choice): String {
+        // Tous les contrôles avant la première écriture.
+        val cards = choice.others.filter { it.kind == BackupOther.Kind.CONTACTS }.flatMap { VCardFileImport.parse(it.bytes.toString(Charsets.UTF_8)) }
+        val events = choice.others.filter { it.kind == BackupOther.Kind.CALENDAR }.flatMap { ICalendarCodec.decode(it.bytes.toString(Charsets.UTF_8)) }
+        if (cards.isNotEmpty()) check(ContactImport.ready(context)) { "active d’abord les contacts PIMSync dans Réglages." }
+        if (events.isNotEmpty()) {
+            check(PimSyncCalendar.ready(context)) { "active d’abord l’agenda PIMSync dans Réglages." }
+            PimSyncCalendar.importTarget(context)
+        }
         val engine = PimSyncEngine(store(context), DeviceIdentity.current(context, prefs(context)))
-        val saved = BackupArchive.engineOf(content).inspectAll()
-        val plan = BackupRestore.plan(engine.inspectAll(), saved, includeChanged) { id ->
+        val saved = BackupArchive.engineOf(content).inspectAll().filter { if (isCalendar(it.objectId)) choice.calendars else choice.contacts }
+        val plan = BackupRestore.plan(engine.inspectAll(), saved, choice.includeChanged) { id ->
             listOfNotNull(CalendarSettings.key(context, id), content.keys[id]?.let { runCatching { CalendarCrypto.keyFromText(it) }.getOrNull() })
         }
         BackupRestore.apply(engine, plan)
-        val keys = BackupRestore.usableKeys(engine.inspectAll(), content.keys) { CalendarSettings.key(context, it) != null }
+        val keys = BackupRestore.usableKeys(engine.inspectAll(), if (choice.calendars) content.keys else emptyMap()) { CalendarSettings.key(context, it) != null }
         keys.forEach { (id, key) -> CalendarSettings.setKey(context, id, key) }
-        if (settings) restoreSettings(context, content.settings)
+        if (choice.settings) restoreSettings(context, content.settings)
+        val copiedContacts = copyContacts(context, engine, cards)
+        val copiedEvents = if (events.isEmpty()) 0 else CalendarImport.addSeries(context, events, knownUids(context, engine)).first
         if (prefs(context).getBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, false)) PimSyncSchedule.requestNow()
         PimSyncSchedule.requestCalendarNow(context)
         return buildString {
@@ -131,11 +152,30 @@ object Backup {
             append("Restauré : ${count(PimSyncContactsSyncAdapter.TEST_CONTACT_PREFIX)} contact(s), ")
             append("${count(CalendarDefs.PREFIX)} agenda(s), ${count(PimSyncCalendar.EVENT_PREFIX)} événement(s).")
             if (keys.isNotEmpty()) append("\n${keys.size} agenda(s) privé(s) déverrouillé(s).")
-            if (settings) append("\nRéglages repris.")
+            if (cards.isNotEmpty()) append("\nAutres comptes : $copiedContacts contact(s) copié(s) dans PIMSync, ${cards.size - copiedContacts} déjà présent(s) ou en double.")
+            if (events.isNotEmpty()) append("\nAutres agendas : $copiedEvents événement(s) copié(s) dans PIMSync, ${events.size - copiedEvents} déjà présent(s).")
+            if (choice.settings) append("\nRéglages repris.")
             if (plan.conflicts > 0) append("\n${plan.conflicts} élément(s) en conflit laissé(s) tels quels.")
             if (plan.locked > 0) append("\n${plan.locked} événement(s) ignoré(s) : il manque le mot de passe de leur agenda.")
         }
     }
+
+    private fun payloads(engine: PimSyncEngine, prefix: String) =
+        engine.inspectAll().filter { it.objectId.startsWith(prefix) }.flatMap(CalendarProtection::payloads)
+
+    private fun copyContacts(context: Context, engine: PimSyncEngine, cards: List<PimContactCard>): Int {
+        if (cards.isEmpty()) return 0
+        // Le journal, plus les fiches PIMSync de ce téléphone pas encore envoyées.
+        val known = payloads(engine, PimSyncContactsSyncAdapter.TEST_CONTACT_PREFIX).mapNotNull { runCatching { VCardCodec.decode(it) }.getOrNull() } +
+            VCardFileImport.parse(export { ContactExport.exportAll(context, it, all = false) }.toString(Charsets.UTF_8))
+        val adapter = PimSyncContactsSyncAdapter(context.applicationContext)
+        return BackupRestore.newContacts(known, cards).onEach(adapter::insertLocalContact).size
+    }
+
+    /** Événements restaurés à l'instant au journal, pas encore affichés dans l'agenda du téléphone. */
+    private fun knownUids(context: Context, engine: PimSyncEngine): Set<String> = payloads(engine, PimSyncCalendar.EVENT_PREFIX)
+        .mapNotNull { payload -> runCatching { EventPayload.unwrap(payload) { CalendarSettings.key(context, it) } }.getOrNull()?.master?.uid }
+        .filter { it.isNotBlank() }.toSet()
 
     private fun restoreSettings(context: Context, settings: Map<String, Any>) {
         prefs(context).edit().apply {

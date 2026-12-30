@@ -4,7 +4,16 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Sauvegarde en archive et état de la synchro automatique (30 décembre 2026, APK 0.2.53, à valider)
+## Choix du contenu de la sauvegarde et de la restauration (30 décembre 2026, APK 0.2.56, à valider)
+
+- **Contenu de la sauvegarde** : une fenêtre à cases à cocher (contacts PIMSync, agendas PIMSync, réglages, puis chaque autre compte et chaque autre agenda), valable pour la sauvegarde automatique et pour « Sauvegarder maintenant ». Tout est coché au départ.
+- L'export manuel garde ses interrupteurs « Inclure tous… » ; les deux réglages sont indépendants.
+- L'écran précise que renommer une archive permet de la garder au-delà des 5 dernières.
+- **Que restaurer ?** La même fenêtre, selon le contenu de l'archive. Seuls les contacts et agendas PIMSync sont cochés au départ.
+- Un autre compte coché est **copié dans PIMSync**, donc sur tous les appareils ; rien n'est écrit dans Google, WhatsApp ou la SIM. Les contacts déjà présents (même nom et un numéro ou une adresse en commun) et les événements déjà connus sont ignorés.
+- Archive : `contacts.vcf` et `agendas.ics` ne contiennent plus que PIMSync, chaque autre compte ou agenda a son fichier. Les archives de la 0.2.54 restent lisibles ; leurs autres comptes y sont réunis en une seule case.
+
+## Sauvegarde en archive et état de la synchro automatique (30 décembre 2026, APK 0.2.54, à valider)
 
 - **Sauvegarde** : une archive datée `PIMSync-sauvegarde-<appareil>-<date>.zip` remplace les deux fichiers .vcf et .ics réécrits à chaque fois. Elle contient `contacts.vcf`, `agendas.ics`, l'historique du journal et les réglages de PIMSync. Les 5 dernières de chaque appareil sont gardées. **Sauvegarder maintenant** lance une sauvegarde à la demande ; l'export manuel ne change pas.
 - **Mot de passe facultatif** (désactivé par défaut) : archive chiffrée en AES-256, lisible avec 7-Zip. Elle contient alors aussi les clés des agendas privés. Le mot de passe est gardé sur le téléphone, scellé par une clé Android ; s'il devient illisible, la sauvegarde s'arrête au lieu d'écrire en clair. Les noms des fichiers de l'archive restent visibles.
