@@ -3,19 +3,15 @@ package fr.pimsync.prototype
 import android.content.Context
 import android.net.Uri
 import android.provider.ContactsContract
-import androidx.documentfile.provider.DocumentFile
 import java.io.OutputStream
 
 /**
  * Export des contacts en un seul fichier .vcf (vCard 3.0) : compte PIMSync seul, ou tous les comptes
  * (Google, SIM, téléphone…) au choix de l'utilisateur, en lecture seule.
  * Les photos ne sont pas exportées : le codec ne les gère pas encore.
- * Sauvegarde automatique : fichier « PIMSync-contacts-<appareil>.vcf » réécrit dans un dossier choisi,
- * hors du dossier Syncthing pour que deux téléphones n'écrivent jamais le même fichier.
+ * Sert à l'export manuel et à la sauvegarde ([Backup]).
  */
 object ContactExport {
-    const val PREFERENCE_AUTO_DAYS = "export_auto_days" // 0 = désactivé
-    const val PREFERENCE_AUTO_TREE = "export_auto_tree"
     const val PREFERENCE_LAST_TIME = "export_last_time"
     const val PREFERENCE_LAST_RESULT = "export_last_result"
     const val PREFERENCE_ALL_ACCOUNTS = "export_all_accounts" // vrai par défaut (choix de Greg, 11 déc. 2026)
@@ -77,28 +73,6 @@ object ContactExport {
         val count = context.contentResolver.openOutputStream(uri, "wt")?.use { exportAll(context, it) }
             ?: error("Ouverture du fichier refusée")
         return remember(context, "$count contact(s) exporté(s) (${scopeLabel(context)}).")
-    }
-
-    /** Appelé après chaque sync réussi ; n'interrompt jamais la synchronisation. */
-    fun runIfDue(context: Context) {
-        val preferences = context.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE)
-        val days = preferences.getInt(PREFERENCE_AUTO_DAYS, 0)
-        if (!isDue(days, preferences.getLong(PREFERENCE_LAST_TIME, 0L), System.currentTimeMillis())) return
-        try {
-            val tree = preferences.getString(PREFERENCE_AUTO_TREE, null)?.let(Uri::parse)
-                ?: error("aucun dossier de sauvegarde choisi")
-            val folder = DocumentFile.fromTreeUri(context, tree)?.takeIf { it.canWrite() }
-                ?: error("dossier de sauvegarde inaccessible")
-            val name = "PIMSync-contacts-${DeviceIdentity.current(context, preferences)}.vcf"
-            val file = folder.findFile(name) ?: folder.createFile("text/x-vcard", name)
-                ?: error("création du fichier impossible")
-            val count = context.contentResolver.openOutputStream(file.uri, "wt")?.use { exportAll(context, it) }
-                ?: error("ouverture du fichier refusée")
-            remember(context, "Sauvegarde automatique : $count contact(s) (${scopeLabel(context)}) dans $name.")
-        } catch (error: Exception) {
-            // On ne réessaie qu'à la période suivante pour ne pas relancer l'export à chaque sync.
-            remember(context, "Sauvegarde automatique impossible : ${error.message ?: error.javaClass.simpleName}")
-        }
     }
 
     fun scopeLabel(context: Context): String = if (allAccounts(context)) "tous les comptes" else "compte PIMSync seul"

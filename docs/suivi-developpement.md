@@ -35,6 +35,8 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - **16 novembre 2026** — Lots 1 et 2 envoyés sur `feature/claude-dev` (commit `a7545da`) ; compilation 34 réussie, APK 0.1.34. Aucun résultat d’essai sur téléphone n’a été communiqué à ce jour.
 - **8 décembre 2026** — Mise à jour de la documentation de suivi (README, CHANGELOG, ce document, étude d’architecture).
 - **8 décembre 2026** — Cause des désinstallations forcées identifiée : clé debug conservée seulement par le cache GitHub Actions (par branche, expiré après 7 jours). Signature fixe par les secrets du dépôt livrée (APK 0.1.35, empreinte vérifiée par la CI), à valider. APK renommée `PIMSync-0.1.N.apk` et publiée en pré-version sur la page Releases (0.1.36).
+- **30 décembre 2026** — APK 0.2.50 : ajouter un mot de passe à un agenda existant échoue (permission manquante, corrigé dans la 0.2.52, à valider). Réglée sur 15 minutes, la synchro automatique affichait 22 minutes : Android traite 15 minutes comme un minimum et exige une connexion réseau pour lancer ces synchros. Son fonctionnement réel sur le téléphone reste à constater.
+- **30 décembre 2026** — APK 0.2.52 : ajout d’un mot de passe sur l’agenda existant « Club ciné » essayé par Greg, réussi. Demandes : pouvoir retirer un mot de passe, clarifier « Oublier » et les droits (codé, à valider).
 
 ## Décisions
 
@@ -44,7 +46,8 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - Notification : une fois par nouveau conflit, jamais en double.
 - Signature fixe de l’APK : clé conservée dans les secrets GitHub du dépôt (8 décembre 2026), jamais dans le code. L’ancien cache de la clé debug était propre à chaque branche et expirait après 7 jours sans usage.
 - Écran principal : proposition A choisie le 11 décembre 2026 (accueil en tableau de bord + onglets Journal et Réglages ; outils de test rangés dans Réglages).
-- Export .vcf : tous les comptes par défaut (choix de Greg le 11 décembre 2026), ou PIMSync seul selon le réglage, en lecture seule ; l'export automatique écrit un fichier par appareil, hors du dossier Syncthing, pour que deux téléphones n'écrivent jamais le même fichier.
+- Export .vcf : tous les comptes par défaut (choix de Greg le 11 décembre 2026), ou PIMSync seul selon le réglage, en lecture seule.
+- Sauvegarde automatique (30 décembre 2026) : une archive datée par appareil, hors du dossier Syncthing, 5 gardées. Mot de passe facultatif ; sans lui, tout est en clair, agendas privés déverrouillés compris (choix de Greg). Une restauration écrit de nouvelles opérations et n'efface rien.
 - Branche de développement : `feature/claude-dev`.
 
 ## Feuille de route
@@ -65,6 +68,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 | 9 | Étendre aux événements iCalendar, puis aux tâches | Agenda codé le 11 décembre sur `claude/project-thread-8hzni1` (calendrier PIMSync, synchro du journal, onglet Agenda, import/déplacement/export .ics), pas encore publié ; tâches à faire |
 | 9 bis | Plusieurs agendas, mode par appareil, agenda privé chiffré, anniversaires (version 0.2) | Codé le 12 décembre sur `claude/project-thread-8hzni1`, à valider |
 | 9 ter | Interface : onglet Contact, écran des agendas, réglages regroupés, fréquence de synchro, mot de passe après création, icône | Codé le 30 décembre sur `claude/project-thread-s1eapr` (au-dessus de la PR 3), à valider |
+| 9 quater | Sauvegarde en archive (mot de passe facultatif, restauration), état de la synchro automatique | Codé le 30 décembre sur `claude/project-thread-s1eapr`, à valider |
 | 10 | Chiffrement au repos des fichiers du journal | À décider |
 | — | CI : le workflow n’exécute que les tests du moteur ; ajouter les tests du codec vCard (`:app:testDebugUnitTest`, sans bloquer l’APK) | À faire |
 

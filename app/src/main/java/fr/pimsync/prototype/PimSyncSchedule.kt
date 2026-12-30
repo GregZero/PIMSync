@@ -3,7 +3,10 @@ package fr.pimsync.prototype
 import android.content.ContentResolver
 import android.content.Context
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.CalendarContract
+import java.text.DateFormat
+import java.util.Date
 
 /** Demande à Android de synchroniser maintenant, ou régulièrement selon la fréquence choisie sur ce téléphone. */
 object PimSyncSchedule {
@@ -54,5 +57,44 @@ object PimSyncSchedule {
     /** Synchro de l'agenda PIMSync, si l'utilisateur l'a activé. */
     fun requestCalendarNow(context: Context) {
         if (prefs(context).getBoolean(PimSyncCalendar.PREFERENCE_ENABLED, false)) PimSyncCalendar.requestSync()
+    }
+
+    // --- La synchro automatique tourne-t-elle ? ---
+
+    private fun automaticKey(authority: String) = "sync_automatic_last_$authority"
+
+    /** Note une synchro lancée par Android seul : ni un bouton, ni une modification locale. */
+    fun noteRun(context: Context, authority: String, extras: Bundle) {
+        val asked = listOf(ContentResolver.SYNC_EXTRAS_MANUAL, ContentResolver.SYNC_EXTRAS_UPLOAD, ContentResolver.SYNC_EXTRAS_INITIALIZE)
+        if (asked.none { extras.getBoolean(it, false) }) prefs(context).edit().putLong(automaticKey(authority), System.currentTimeMillis()).apply()
+    }
+
+    enum class Fix { NONE, PERIOD, ANDROID_SYNC, BATTERY }
+
+    /** [fix] : le réglage à ouvrir quand on touche la ligne. */
+    data class Status(val text: String, val warning: Boolean, val fix: Fix)
+
+    fun status(context: Context, authority: String): Status {
+        val minutes = periodMinutes(context)
+        val last = prefs(context).getLong(automaticKey(authority), 0L)
+        val age = System.currentTimeMillis() - last
+        val seen = when {
+            last == 0L -> "aucune pour l’instant"
+            age < 24L * 60L * 60_000L -> "dernière à " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(last))
+            else -> "dernière le " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(last))
+        }
+        val power = context.getSystemService(PowerManager::class.java)
+        return when {
+            minutes == MANUAL -> Status("Synchro automatique désactivée. Touche pour choisir une fréquence.", false, Fix.PERIOD)
+            !ContentResolver.getMasterSyncAutomatically() ->
+                Status("Synchro automatique bloquée : elle est coupée dans Android. Touche pour ouvrir le réglage.", true, Fix.ANDROID_SYNC)
+            !ContentResolver.getSyncAutomatically(PimSyncAccount.account(), authority) ->
+                Status("Synchro automatique bloquée : elle est coupée pour le compte PIMSync. Touche pour ouvrir le réglage.", true, Fix.ANDROID_SYNC)
+            power?.isIgnoringBatteryOptimizations(context.packageName) == false ->
+                Status("Synchro automatique : $seen. L’économie de batterie peut la retarder, touche pour l’autoriser.", true, Fix.BATTERY)
+            power?.isPowerSaveMode == true ->
+                Status("Synchro automatique : $seen. L’économiseur d’énergie est actif et peut la retarder.", true, Fix.NONE)
+            else -> Status("Synchro automatique : $seen. PIMSync n’a pas besoin de rester ouvert.", false, Fix.NONE)
+        }
     }
 }

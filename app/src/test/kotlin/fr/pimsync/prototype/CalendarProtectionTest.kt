@@ -73,4 +73,50 @@ class CalendarProtectionTest {
         assertEquals(1, CalendarProtection.encryptEvents(engine, club.objectId, saved!!))
         assertTrue(CalendarProtection.clearEvents(engine.inspectAll(), club.objectId).isEmpty())
     }
+
+    @Test
+    fun passwordCanBeRemovedThenReplaced() {
+        val engine = prepare(MemoryStore())
+        val before = payload(engine, "pimsync-event-1")
+        var old = ByteArray(0)
+        CalendarProtection.protect(engine, club, "secret") { old = it }
+        val secured = CalendarDefs.decode(club.objectId, payload(engine, club.objectId))
+        assertEquals(CalendarProtection.Removal(2, 0), CalendarProtection.unprotect(engine, secured, old))
+        assertEquals(club, CalendarDefs.decode(club.objectId, payload(engine, club.objectId)))
+        assertEquals(before, payload(engine, "pimsync-event-1"))
+
+        var new = ByteArray(0)
+        assertEquals(2, CalendarProtection.protect(engine, club, "autre") { new = it })
+        val again = CalendarDefs.decode(club.objectId, payload(engine, club.objectId))
+        assertFalse(CalendarCrypto.matches(old, again.check))
+        assertTrue(CalendarCrypto.matches(new, again.check))
+    }
+
+    @Test
+    fun interruptedRemovalStaysPrivateAndCanBeRestarted() {
+        val store = MemoryStore()
+        val engine = prepare(store)
+        var key = ByteArray(0)
+        CalendarProtection.protect(engine, club, "secret") { key = it }
+        val secured = CalendarDefs.decode(club.objectId, payload(engine, club.objectId))
+        store.failAfter = store.operations.size + 1
+        assertThrows(IllegalStateException::class.java) { CalendarProtection.unprotect(engine, secured, key) }
+        assertTrue(CalendarDefs.decode(club.objectId, payload(engine, club.objectId)).isPrivate)
+        store.failAfter = Int.MAX_VALUE
+        assertEquals(CalendarProtection.Removal(1, 0), CalendarProtection.unprotect(engine, secured, key))
+        assertTrue(CalendarProtection.encryptedEvents(engine.inspectAll(), club.objectId).isEmpty())
+    }
+
+    @Test
+    fun lateEncryptedEventBlocksANewPasswordUntilRemovalIsFinished() {
+        val engine = prepare(MemoryStore())
+        var key = ByteArray(0)
+        CalendarProtection.protect(engine, club, "secret") { key = it }
+        CalendarProtection.unprotect(engine, CalendarDefs.decode(club.objectId, payload(engine, club.objectId)), key)
+        engine.upsert("pimsync-event-4", EventPayload.encryptClear(event("Tardif", club.objectId), key))
+        assertThrows(IllegalStateException::class.java) { CalendarProtection.protect(engine, club, "autre") { error("clé enregistrée") } }
+        assertEquals(CalendarProtection.Removal(0, 1), CalendarProtection.unprotect(engine, club, ByteArray(32)))
+        assertEquals(CalendarProtection.Removal(1, 0), CalendarProtection.unprotect(engine, club, key))
+        assertEquals("Tardif", EventPayload.unwrap(payload(engine, "pimsync-event-4")) { null }!!.master.title)
+    }
 }

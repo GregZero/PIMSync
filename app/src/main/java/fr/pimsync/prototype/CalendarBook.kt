@@ -17,9 +17,9 @@ data class CalendarDef(val objectId: String, val name: String, val color: Int, v
 
 /** Ce que fait cet appareil d'un agenda : réglage local, jamais synchronisé. */
 enum class CalendarMode(val label: String, val explanation: String) {
-    EDITABLE("modifiable", "Tu peux ajouter et changer des événements"),
-    READ_ONLY("lecture seule", "Tu vois les événements sans pouvoir les changer"),
-    HIDDEN("masqué", "L’agenda n’apparaît pas sur ce téléphone")
+    EDITABLE("modifiable", "Tu peux ajouter et changer des événements dans les applications du téléphone"),
+    READ_ONLY("lecture seule", "Tu vois les événements dans les applications du téléphone, sans pouvoir les changer"),
+    HIDDEN("masqué", "L’agenda n’apparaît pas dans les applications du téléphone")
 }
 
 object CalendarDefs {
@@ -107,6 +107,12 @@ object EventPayload {
         require(!isEncrypted(payload)) { "Événement déjà chiffré" }
         return ENC + calendarOf(payload) + ":" + CalendarCrypto.encrypt(key, payload)
     }
+
+    /** Charge utile en clair, ou null si la clé n'est pas la bonne. */
+    fun decryptToClear(payload: String, key: ByteArray): String? =
+        if (!isEncrypted(payload)) payload
+        else runCatching { CalendarCrypto.decrypt(key, payload.removePrefix(ENC).substringAfter(':')) }.getOrNull()
+            ?.takeIf { calendarOf(it) == calendarOf(payload) }
 
     fun isEncrypted(payload: String) = payload.startsWith(ENC)
 

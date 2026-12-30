@@ -1,5 +1,7 @@
 package fr.pimsync.prototype
 
+import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -7,9 +9,12 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
@@ -137,5 +142,29 @@ object UiKit {
             addView(subtitleView)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         addView(text("›", 24f, MUTED))
+    }
+
+    /** « primary:Sync/PIMSync » → « Sync/PIMSync ». */
+    fun folderName(tree: Uri): String = tree.lastPathSegment?.substringAfter(':')?.ifBlank { null } ?: "Racine du stockage"
+
+    /** [submit] renvoie un message d'erreur (le formulaire reste ouvert, la saisie est gardée) ou null. */
+    fun form(activity: Activity, title: String, message: String?, action: String, vararg fields: EditText, submit: () -> String?) = with(activity) {
+        val error = text("", 14f, DANGER).apply { visibility = View.GONE; setPadding(0, dp(8), 0, 0) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(22), dp(8), dp(22), 0)
+                fields.forEach { addView(it, matchWidth()) }
+                addView(error)
+            })
+            .setPositiveButton(action, null)
+            .setNegativeButton("Annuler", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val problem = submit()
+            if (problem == null) dialog.dismiss() else { error.text = problem; error.visibility = View.VISIBLE }
+        }
     }
 }

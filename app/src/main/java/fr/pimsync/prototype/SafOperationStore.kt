@@ -6,12 +6,10 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import androidx.documentfile.provider.DocumentFile
 import fr.pimsync.engine.Operation
-import fr.pimsync.engine.OperationKind
 import fr.pimsync.engine.OperationReadResult
 import fr.pimsync.engine.OperationStore
 import fr.pimsync.engine.RecordPolicy
 import fr.pimsync.engine.RecordVerdict
-import fr.pimsync.engine.VersionVector
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
@@ -76,12 +74,12 @@ class SafOperationStore(
                 ignored += path
                 continue
             }
-            if (json.optString("format") != FORMAT) {
+            if (json.optString("format") != OperationJson.FORMAT) {
                 setAside(path, file, newerSchema = false)
                 continue
             }
             try {
-                val operation = decode(json)
+                val operation = OperationJson.decode(json)
                 remember(file, operation)
                 operations += operation
             } catch (_: Exception) {
@@ -100,7 +98,7 @@ class SafOperationStore(
         check(child(journal, fileName) == null) { "Operation ${operation.operationId} already exists" }
         val file = DocumentsContract.createDocument(contentResolver, journal, "application/json", fileName)
             ?: error("Le fournisseur SAF n’a pas créé le fichier d’opération")
-        val json = encode(operation).toString()
+        val json = OperationJson.encode(operation).toString()
         contentResolver.openOutputStream(file, "wt")
             ?.bufferedWriter(Charsets.UTF_8)
             ?.use { it.write(json) }
@@ -155,40 +153,9 @@ class SafOperationStore(
         }
     }
 
-    private fun decode(json: JSONObject): Operation {
-        val vectorJson = json.getJSONObject("version")
-        val counters = vectorJson.keys().asSequence().associateWith { vectorJson.getLong(it) }
-        val payload = if (json.isNull("payload")) null else json.getString("payload")
-        return Operation(
-            schemaVersion = json.getInt("schemaVersion"),
-            operationId = json.getString("operationId"),
-            deviceId = json.getString("deviceId"),
-            objectId = json.getString("objectId"),
-            kind = OperationKind.valueOf(json.getString("kind")),
-            version = VersionVector(counters),
-            payload = payload,
-            createdAtMillis = json.getLong("createdAtMillis")
-        )
-    }
-
-    private fun encode(operation: Operation) = JSONObject().apply {
-        put("format", FORMAT)
-        put("schemaVersion", operation.schemaVersion)
-        put("operationId", operation.operationId)
-        put("deviceId", operation.deviceId)
-        put("objectId", operation.objectId)
-        put("kind", operation.kind.name)
-        put("version", JSONObject().apply {
-            operation.version.counters.forEach { (deviceId, counter) -> put(deviceId, counter) }
-        })
-        put("payload", operation.payload ?: JSONObject.NULL)
-        put("createdAtMillis", operation.createdAtMillis)
-    }
-
     private fun isOperationFile(name: String): Boolean = name.startsWith("op-") && name.endsWith(".json")
 
     companion object {
-        private const val FORMAT = "pimsync-operation-v1"
         private const val READERS = 4
         private val COLUMNS = arrayOf(
             Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,

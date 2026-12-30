@@ -28,7 +28,10 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
         authority: String,
         provider: ContentProviderClient,
         syncResult: SyncResult
-    ) = Busy.sync(authority, "Synchronisation des contacts…") { synchronize(account, syncResult) }
+    ) = Busy.sync(authority, "Synchronisation des contacts…") {
+            synchronize(account, syncResult)
+            PimSyncSchedule.noteRun(context, authority, extras)
+        }
 
     private fun synchronize(account: Account, syncResult: SyncResult) {
         try {
@@ -74,7 +77,7 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
                 .putInt(PimSyncAccount.PREFERENCE_CONFLICT_COUNT, conflictCount)
                 .putBoolean(PimSyncAccount.PREFERENCE_LAST_SYNC_OK, true)
                 .apply()
-            ContactExport.runIfDue(context)
+            Backup.runIfDue(context)
             saveSyncResult(
                 "Réussite — journal : $journalCount contact(s) actif(s) de test ; Contacts Android : " +
                     "$contactCount fiche(s) dans le compte PIMSync.$conflictNotice$quarantineNotice"

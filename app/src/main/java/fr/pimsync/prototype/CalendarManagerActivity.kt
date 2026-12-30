@@ -39,8 +39,8 @@ import java.util.UUID
  * droits sur ce téléphone, mot de passe, suppression) et l'interrupteur des anniversaires.
  */
 class CalendarManagerActivity : Activity() {
-    /** [clearEvents] : événements d'un agenda privé encore écrits en clair dans leur version actuelle. */
-    private data class Item(val def: CalendarDef, val clearEvents: Int)
+    /** [unfinished] : événements encore en clair d'un agenda privé, ou encore chiffrés d'un agenda sans mot de passe. */
+    private data class Item(val def: CalendarDef, val unfinished: Int)
 
     private val preferences by lazy { getSharedPreferences("pimsync-prototype", MODE_PRIVATE) }
     private var items: List<Item> = emptyList()
@@ -199,17 +199,26 @@ class CalendarManagerActivity : Activity() {
         when {
             def.objectId == CalendarDefs.DEFAULT_ID -> content.addView(note(
                 "L’agenda « PIMSync » reçoit les imports, il ne peut pas être privé. Pour des événements confidentiels, crée un autre agenda."))
+            !def.isPrivate && item.unfinished > 0 -> {
+                if (CalendarSettings.key(this, def.objectId) != null) {
+                    content.addView(secondaryButton("Terminer le retrait (${item.unfinished} événement(s) chiffré(s))") { removePassword(def) }, UiKit.matchWidth())
+                    content.addView(note("Un autre appareil a encore envoyé des événements chiffrés avec l’ancien mot de passe."))
+                } else content.addView(note("${item.unfinished} événement(s) encore chiffré(s) avec l’ancien mot de passe. " +
+                    "Termine le retrait depuis un téléphone où il avait été saisi."))
+            }
             !def.isPrivate -> {
                 content.addView(secondaryButton("Ajouter un mot de passe") { protect(def) }, UiKit.matchWidth())
                 content.addView(note("Sans mot de passe, le contenu est lisible dans le dossier partagé."))
             }
             isLocked(def) -> content.addView(note("Le contenu de cet agenda est chiffré."))
             else -> {
-                if (item.clearEvents > 0) content.addView(
-                    secondaryButton("Terminer le chiffrement (${item.clearEvents} événement(s) en clair)") { finishProtection(def) }, UiKit.matchWidth())
-                content.addView(secondaryButton("Oublier le mot de passe sur ce téléphone") { forget(def) },
-                    UiKit.matchWidth(if (item.clearEvents > 0) dp(8) else 0))
-                content.addView(note("Le contenu est chiffré dans le dossier partagé. L’oublier ici verrouille l’agenda sur ce téléphone, sans rien effacer ailleurs."))
+                if (item.unfinished > 0) content.addView(
+                    secondaryButton("Terminer le chiffrement (${item.unfinished} événement(s) en clair)") { finishProtection(def) }, UiKit.matchWidth())
+                content.addView(secondaryButton("Verrouiller sur ce téléphone") { forget(def) },
+                    UiKit.matchWidth(if (item.unfinished > 0) dp(8) else 0))
+                content.addView(note("L’agenda disparaît de ce téléphone jusqu’à ce que tu ressaisisses le mot de passe. Utile avant de prêter le téléphone. Rien ne change sur les autres appareils."))
+                content.addView(secondaryButton("Retirer le mot de passe partout") { confirmRemovePassword(def) }, UiKit.matchWidth(dp(14)))
+                content.addView(note("Le contenu est chiffré dans le dossier partagé. Sans mot de passe, il y redevient lisible."))
             }
         }
 
@@ -270,7 +279,7 @@ class CalendarManagerActivity : Activity() {
 
     private fun note(value: String) = text(value, 13f, UiKit.MUTED).apply { setPadding(dp(4), dp(8), dp(4), 0) }
 
-    private fun isLocked(def: CalendarDef) = def.isPrivate && CalendarSettings.key(this, def.objectId) == null
+    private fun isLocked(def: CalendarDef) = def.isPrivate && CalendarSettings.key(this, def) == null
 
     // --- Actions ---
 
@@ -346,7 +355,7 @@ class CalendarManagerActivity : Activity() {
     private fun forget(def: CalendarDef) {
         AlertDialog.Builder(this)
             .setTitle("Verrouiller « ${def.name} » ici ?")
-            .setMessage("L’agenda disparaîtra de ce téléphone jusqu’à ce que tu saisisses à nouveau son mot de passe.")
+            .setMessage("L’agenda disparaîtra des applications de ce téléphone jusqu’à ce que tu ressaisisses son mot de passe. Rien ne change sur tes autres appareils.")
             .setPositiveButton("Verrouiller") { _, _ ->
                 CalendarSettings.setKey(this, def.objectId, null)
                 render()
@@ -380,12 +389,35 @@ class CalendarManagerActivity : Activity() {
     }
 
     private fun finishProtection(def: CalendarDef) {
-        val key = CalendarSettings.key(this, def.objectId) ?: return
+        val key = CalendarSettings.key(this, def) ?: return
         work("Chiffrement en cours, garde PIMSync ouvert…", { engine ->
             checkNoPendingChanges(def.objectId)
             CalendarProtection.encryptEvents(engine, def.objectId, key)
         }) { count ->
             syncAndToast("$count événement(s) chiffré(s)."); reload()
+        }
+    }
+
+    private fun confirmRemovePassword(def: CalendarDef) {
+        AlertDialog.Builder(this)
+            .setTitle("Retirer le mot de passe de « ${def.name} » ?")
+            .setMessage("Tous ses événements redeviendront lisibles par toute personne qui a accès au dossier partagé.\n\n" +
+                "L’agenda s’affichera sur tous tes appareils sans mot de passe, sauf là où tu l’as masqué.\n\n" +
+                "Tu pourras remettre un mot de passe, mais ce qui aura été écrit en clair restera lisible dans les anciens fichiers du dossier.")
+            .setPositiveButton("Retirer") { _, _ -> removePassword(def) }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    private fun removePassword(def: CalendarDef) {
+        // La clé reste sur le téléphone : elle sert si un autre appareil envoie encore un événement chiffré.
+        val key = CalendarSettings.key(this, def.objectId) ?: return
+        work("Retrait du mot de passe, garde PIMSync ouvert…", { engine ->
+            checkNoPendingChanges(def.objectId)
+            CalendarProtection.unprotect(engine, def, key)
+        }) { result ->
+            val left = if (result.unreadable > 0) " ${result.unreadable} événement(s) illisible(s) laissé(s) chiffré(s)." else ""
+            syncAndToast("Mot de passe retiré, ${result.decrypted} événement(s) déchiffré(s).$left"); reload()
         }
     }
 
@@ -432,7 +464,7 @@ class CalendarManagerActivity : Activity() {
             else CalendarProtection.payloads(inspection).firstNotNullOfOrNull { runCatching { CalendarDefs.decode(inspection.objectId, it) }.getOrNull() }
                 ?.let { defs[it.objectId] = it }
         }
-        return defs.values.map { Item(it, if (it.isPrivate) CalendarProtection.clearEvents(all, it.objectId).size else 0) }
+        return defs.values.map { Item(it, (if (it.isPrivate) CalendarProtection.clearEvents(all, it.objectId) else CalendarProtection.encryptedEvents(all, it.objectId)).size) }
     }
 
     private fun openEngine(): PimSyncEngine {
@@ -465,26 +497,8 @@ class CalendarManagerActivity : Activity() {
 
     // --- Formulaires ---
 
-    /** [submit] renvoie un message d'erreur (le formulaire reste ouvert, la saisie est gardée) ou null. */
-    private fun form(title: String, message: String?, action: String, vararg fields: EditText, submit: () -> String?) {
-        val error = text("", 14f, UiKit.DANGER).apply { visibility = View.GONE; setPadding(0, dp(8), 0, 0) }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(message)
-            .setView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(22), dp(8), dp(22), 0)
-                fields.forEach { addView(it, UiKit.matchWidth()) }
-                addView(error)
-            })
-            .setPositiveButton(action, null)
-            .setNegativeButton("Annuler", null)
-            .show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val problem = submit()
-            if (problem == null) dialog.dismiss() else { error.text = problem; error.visibility = View.VISIBLE }
-        }
-    }
+    private fun form(title: String, message: String?, action: String, vararg fields: EditText, submit: () -> String?) =
+        UiKit.form(this, title, message, action, *fields, submit = submit)
 
     private fun field(hint: String, password: Boolean = false) = EditText(this).apply {
         this.hint = hint

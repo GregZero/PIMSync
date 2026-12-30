@@ -4,7 +4,18 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Correctif du mot de passe, chenillard et rapidité (30 décembre 2026, non publié, à valider)
+## Sauvegarde en archive et état de la synchro automatique (30 décembre 2026, APK 0.2.53, à valider)
+
+- **Sauvegarde** : une archive datée `PIMSync-sauvegarde-<appareil>-<date>.zip` remplace les deux fichiers .vcf et .ics réécrits à chaque fois. Elle contient `contacts.vcf`, `agendas.ics`, l'historique du journal et les réglages de PIMSync. Les 5 dernières de chaque appareil sont gardées. **Sauvegarder maintenant** lance une sauvegarde à la demande ; l'export manuel ne change pas.
+- **Mot de passe facultatif** (désactivé par défaut) : archive chiffrée en AES-256, lisible avec 7-Zip. Elle contient alors aussi les clés des agendas privés. Le mot de passe est gardé sur le téléphone, scellé par une clé Android ; s'il devient illisible, la sauvegarde s'arrête au lieu d'écrire en clair. Les noms des fichiers de l'archive restent visibles.
+- **Restaurer une sauvegarde** : ajoute ce qui manque, sans rien effacer. En option : revenir sur ce qui a été modifié ou supprimé depuis, et reprendre les réglages. Les éléments en conflit sont laissés tels quels. Ni le nom de l'appareil ni les dossiers ne sont repris.
+- **Synchro automatique** : Contact et Agenda affichent l'heure de la dernière synchro lancée par Android seul, ou ce qui la bloque (coupée dans Android ou pour le compte, économie de batterie), avec un accès au réglage. « il y a X min » avance maintenant quand l'écran reste ouvert.
+- **Retirer un mot de passe** d'un agenda, sur tous les appareils : ses événements sont réécrits en clair, après un avertissement. Si un autre appareil envoie encore un événement chiffré, l'écran propose de terminer le retrait. Un nouveau mot de passe peut être remis ensuite ; les téléphones qui gardent l'ancien doivent saisir le nouveau.
+- « Oublier le mot de passe sur ce téléphone » s'appelle **Verrouiller sur ce téléphone**, avec son effet expliqué. Les choix modifiable, lecture seule et masqué précisent « dans les applications du téléphone ».
+- La signification de PIMSync (*Personal Information Manager Sync*) est écrite en haut, à côté de la version.
+- Bibliothèque ajoutée : zip4j 2.11.5 (licence Apache 2.0).
+
+## Correctif du mot de passe, chenillard et rapidité (30 décembre 2026, APK 0.2.52, à valider)
 
 - APK 0.2.50 : ajouter un mot de passe échouait toujours (« no permission to read the sync stats »). Il manquait la permission `READ_SYNC_STATS`, accordée d'office par Android. L'erreur survenait avant toute écriture : aucun agenda n'a été modifié.
 - **Chenillard** : une barre animée et un texte (« Création de l'agenda… », « Synchronisation des contacts… ») s'affichent sous le titre pendant toute action ou synchro ; les boutons réagissent dès l'appui.
