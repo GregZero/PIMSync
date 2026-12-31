@@ -4,8 +4,9 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Fiche d'appel et diagnostic de contact (31 décembre 2026, non publié, à valider)
+## Comptes d'applications, fiche d'appel et diagnostic de contact (31 décembre 2026, non publié, prévu pour la première APK 0.4, à valider)
 
+- **Déplacer vers PIMSync** : les comptes d'applications (WhatsApp, Signal, Telegram…) sont masqués, car ils ne contiennent que les raccourcis de ces applications. Une case permet de les afficher, avec le nom de l'application au lieu d'un numéro (demande de Greg).
 - **Fiche d'appel non synchronisable** : le contact ne contient qu'un numéro interne, l'image est rangée dans l'appli Téléphone de Google, hors d'accès des autres applis. « Déplacer » garde donc l'original et le signale. Ce qui est écrit plus bas sur la synchro des fiches d'appel ne vaut que si Google met un jour l'image dans le contact.
 - L'appli Google n'enregistre une fiche d'appel que sur un contact Google : ni sur un contact PIMSync, ni sur un contact local (essais de Greg).
 - « Voir comment Android range un contact » affichait « Restauration impossible » : le contact choisi était pris pour une sauvegarde à restaurer. Aucune donnée n'a été modifiée, la lecture échouait avant toute écriture.
