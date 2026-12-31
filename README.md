@@ -10,7 +10,7 @@ Le workflow **Build Android prototype** se lance à chaque envoi de code et dema
 
 L’étude DAVx⁵ et le choix d’architecture proposé sont documentés dans [docs/etude-davx5-architecture.md](docs/etude-davx5-architecture.md).
 
-L’application propose maintenant un compte de synchronisation Contacts Android **PIMSync**. Elle synchronise les opérations `pimsync-test-*` du journal avec les fiches du compte PIMSync et renvoie au journal les créations, modifications et suppressions faites dans ce compte. Les comptes Google, SIM et appareil ne sont pas parcourus. Le test de compte crée des données fictives (`example.invalid`) et n’importe aucun contact personnel.
+L’application propose maintenant un compte de synchronisation Contacts Android **PIMSync**. Elle synchronise les contacts du journal avec les fiches du compte PIMSync et renvoie au journal les créations, modifications et suppressions faites dans ce compte. Les comptes Google, SIM et appareil ne sont pas parcourus. Le test de compte crée des données fictives (`example.invalid`) et n’importe aucun contact personnel.
 
 Pour l’essai ciblé, active **Activer le compte de contacts PIMSync et synchroniser** sur les deux téléphones, puis autorise l’accès Contacts. Crée un contact fictif sur A et attends Syncthing. Sur B, retouche le bouton d’activation/synchronisation pour relire le dossier partagé, puis vérifie dans l’application Contacts que PIMSync apparaît comme compte de stockage. Le parcours guidé décrit aussi la création d’une seconde fiche fictive depuis Contacts en choisissant PIMSync.
 
@@ -24,7 +24,7 @@ Pour l’essai ciblé, active **Activer le compte de contacts PIMSync et synchro
 
 ### Limites connues
 
-- Seuls les objets `pimsync-test-*` du journal sont synchronisés.
+- Seules les fiches du compte PIMSync sont synchronisées ; celles de Google, de la SIM ou du téléphone n'y entrent que si l'utilisateur les copie ou les déplace.
 - Les photos des contacts ne sont pas prises en charge et sont effacées à chaque mise à jour reçue.
 - Le mappage des champs d’adresse reste à vérifier (la rue risque d’apparaître dans le champ « boîte postale » sur l’autre téléphone).
 - La mise à jour de l’APK par-dessus l’ancienne version échoue tant que la signature n’est pas fixée. Désinstaller l’application supprime le compte PIMSync et ses fiches locales ; la synchronisation les recrée à partir du journal.

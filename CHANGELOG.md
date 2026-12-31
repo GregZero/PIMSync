@@ -4,6 +4,75 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
+## Toutes les données d'un contact (31 décembre 2026, non publié, à valider)
+
+Retour de Greg sur l'APK 0.3.58 : « Déplacer vers PIMSync » fonctionne, mais la fiche d'appel du contact a été perdue, et une fiche d'appel ajoutée ensuite n'arrivait pas sur l'autre téléphone. Inventaire complet : `docs/donnees-contact.md`.
+
+- **Synchronisés en plus** : fiche d'appel, favori, numéro et e-mail par défaut, prononciation du nom, détails de société (bureau, description…), « appels vers la messagerie », et toute donnée d'une autre application, gardée telle quelle.
+- **Déplacer** : la copie est relue et comparée à l'original. S'il manque quelque chose, l'original n'est pas supprimé et l'écran dit quoi. Les libellés d'un autre compte deviennent des catégories ; la sonnerie et la SIM préférée suivent, car on reste sur le même téléphone.
+- **Images des fiches d'appel** : gardées sans perte, un seul fichier par image dans le dossier partagé, comprises dans la sauvegarde.
+- **Mise à jour** : une fiche d'appel ajoutée avec la 0.3.58 est envoyée à la première synchro. Un téléphone resté en 0.3.58 ne l'affiche pas, mais ne l'efface pas ailleurs.
+- **Contacts** propose plus de champs pour un contact PIMSync : surnom, messagerie, relation, SIP, télécopie, pager…
+- **Diagnostic** : « Voir comment Android range un contact » liste les types de données et leurs tailles, jamais les valeurs.
+- 9 tests ajoutés. L'emplacement exact de l'image d'une fiche d'appel n'est pas documenté par Google : à confirmer sur téléphone.
+
+## Version 0.3 : fiabilité et vrais contacts (30 décembre 2026, APK 0.3.58, à valider)
+
+- **Adresses** : la rue arrivait comme boîte postale sur l'autre téléphone. C'est corrigé, et les adresses déjà décalées sont remises en ordre à la première synchro.
+- **Photos** : synchronisées (400 pixels au plus, environ 60 Ko au maximum) et comprises dans l'export .vcf et la sauvegarde. Une photo inchangée n'est pas recompressée.
+- **Champs gardés** : surnom, relations, messagerie, SIP, autres dates, organisations supplémentaires, types précis de numéro (télécopie, principal…), libellé d'adresse. Une fiche sans nom reste sans nom.
+- **Conflits** : bouton **Combiner…** pour choisir champ par champ, avec une proposition déjà cochée ; « Tout garder » réunit les numéros, adresses, notes…
+- **Rapidité** : le journal est lu une seule fois par synchro, et un index évite de rouvrir les fichiers après un redémarrage de l'appli. Essai hors téléphone avec 400 contacts : aucun fichier rouvert.
+- **Fiabilité** : une seule écriture à la fois dans l'appli ; une fiche modifiée pendant la synchro n'est plus écrasée ; marquer un favori ne crée plus de nouvelle version.
+- **Première synchro après la mise à jour** : rien n'est supprimé. Chaque téléphone envoie les photos et les champs qu'il est seul à posséder. Une modification faite sur l'autre téléphone et pas encore synchronisée peut donner un conflit, à combiner.
+- **Téléphone resté sur l'ancienne version** : il continue de synchroniser, sans afficher les photos, et ses modifications ne les effacent pas ailleurs.
+- Numérotation : l'APK passe en `0.3.N` (`PIMSync-0.3.N.apk`, pré-versions `v0.3.N`).
+- La limite `pimsync-test-*` n'était qu'un préfixe interne : toute fiche du compte PIMSync était déjà partagée. Les textes « de test » sont retirés. Les contacts Google, SIM et téléphone n'entrent dans PIMSync que si on les y déplace.
+- Non synchronisés : favoris, sonnerie, numéro par défaut, prononciation du nom.
+- 18 tests ajoutés (moteur et fiches).
+
+## Choix du contenu de la sauvegarde et de la restauration (30 décembre 2026, APK 0.2.56, à valider)
+
+- **Contenu de la sauvegarde** : une fenêtre à cases à cocher (contacts PIMSync, agendas PIMSync, réglages, puis chaque autre compte et chaque autre agenda), valable pour la sauvegarde automatique et pour « Sauvegarder maintenant ». Tout est coché au départ.
+- L'export manuel garde ses interrupteurs « Inclure tous… » ; les deux réglages sont indépendants.
+- L'écran précise que renommer une archive permet de la garder au-delà des 5 dernières.
+- **Que restaurer ?** La même fenêtre, selon le contenu de l'archive. Seuls les contacts et agendas PIMSync sont cochés au départ.
+- Un autre compte coché est **copié dans PIMSync**, donc sur tous les appareils ; rien n'est écrit dans Google, WhatsApp ou la SIM. Les contacts déjà présents (même nom et un numéro ou une adresse en commun) et les événements déjà connus sont ignorés.
+- Archive : `contacts.vcf` et `agendas.ics` ne contiennent plus que PIMSync, chaque autre compte ou agenda a son fichier. Les archives de la 0.2.54 restent lisibles ; leurs autres comptes y sont réunis en une seule case.
+
+## Sauvegarde en archive et état de la synchro automatique (30 décembre 2026, APK 0.2.54, à valider)
+
+- **Sauvegarde** : une archive datée `PIMSync-sauvegarde-<appareil>-<date>.zip` remplace les deux fichiers .vcf et .ics réécrits à chaque fois. Elle contient `contacts.vcf`, `agendas.ics`, l'historique du journal et les réglages de PIMSync. Les 5 dernières de chaque appareil sont gardées. **Sauvegarder maintenant** lance une sauvegarde à la demande ; l'export manuel ne change pas.
+- **Mot de passe facultatif** (désactivé par défaut) : archive chiffrée en AES-256, lisible avec 7-Zip. Elle contient alors aussi les clés des agendas privés. Le mot de passe est gardé sur le téléphone, scellé par une clé Android ; s'il devient illisible, la sauvegarde s'arrête au lieu d'écrire en clair. Les noms des fichiers de l'archive restent visibles.
+- **Restaurer une sauvegarde** : ajoute ce qui manque, sans rien effacer. En option : revenir sur ce qui a été modifié ou supprimé depuis, et reprendre les réglages. Les éléments en conflit sont laissés tels quels. Ni le nom de l'appareil ni les dossiers ne sont repris.
+- **Synchro automatique** : Contact et Agenda affichent l'heure de la dernière synchro lancée par Android seul, ou ce qui la bloque (coupée dans Android ou pour le compte, économie de batterie), avec un accès au réglage. « il y a X min » avance maintenant quand l'écran reste ouvert.
+- **Retirer un mot de passe** d'un agenda, sur tous les appareils : ses événements sont réécrits en clair, après un avertissement. Si un autre appareil envoie encore un événement chiffré, l'écran propose de terminer le retrait. Un nouveau mot de passe peut être remis ensuite ; les téléphones qui gardent l'ancien doivent saisir le nouveau.
+- « Oublier le mot de passe sur ce téléphone » s'appelle **Verrouiller sur ce téléphone**, avec son effet expliqué. Les choix modifiable, lecture seule et masqué précisent « dans les applications du téléphone ».
+- La signification de PIMSync (*Personal Information Manager Sync*) est écrite en haut, à côté de la version.
+- Bibliothèque ajoutée : zip4j 2.11.5 (licence Apache 2.0).
+
+## Correctif du mot de passe, chenillard et rapidité (30 décembre 2026, APK 0.2.52, à valider)
+
+- APK 0.2.50 : ajouter un mot de passe échouait toujours (« no permission to read the sync stats »). Il manquait la permission `READ_SYNC_STATS`, accordée d'office par Android. L'erreur survenait avant toute écriture : aucun agenda n'a été modifié.
+- **Chenillard** : une barre animée et un texte (« Création de l'agenda… », « Synchronisation des contacts… ») s'affichent sous le titre pendant toute action ou synchro ; les boutons réagissent dès l'appui.
+- **Rapidité** : chaque action relisait tout le journal, fichier par fichier. Le dossier est maintenant lu en une requête par répertoire, et les opérations déjà lues restent en mémoire tant que l'appli tourne. Sur un journal d'essai de 200 opérations : 829 requêtes et 203 ouvertures de fichiers avant, 7 et 4 après, avec le même résultat. La première lecture après l'ouverture de l'appli reste la plus longue.
+- Un dossier partagé qui ne répond pas donne une erreur, au lieu d'être pris pour un journal vide.
+- L'export automatique s'appelle **Sauvegarde automatique**. Les interrupteurs « Inclure tous les comptes / agendas » précisent qu'ils valent pour la sauvegarde et l'export manuel ; les fichiers ne sont pas chiffrés, agendas privés déverrouillés compris (décision de Greg : les laisser inclus).
+- Les APK de test des branches de travail `claude/*` sont publiées sur la page Releases, comme celles de `feature/claude-dev` : elles n'expirent plus après 14 jours.
+- Barre d'état : l'heure et les icônes du téléphone étaient blanches sur fond clair, elles sont maintenant sombres.
+- Le chiffrement est isolé dans `CalendarProtection`, avec 3 tests (agenda existant, conflit, interruption puis reprise).
+
+## Interface et réglages (30 décembre 2026, APK 0.2.50, à valider)
+
+- L'onglet **Accueil** s'appelle **Contact** ; son compteur et son bandeau de conflits ne concernent plus que les contacts (ceux de l'agenda sont dans l'onglet Agenda).
+- La version est affichée en haut, à côté de PIMSync.
+- **Gérer les agendas** devient un écran complet : liste avec couleur et état en clair, page par agenda (nom, pastilles de couleur, droits expliqués sur ce téléphone, mot de passe, suppression). **Afficher les anniversaires** est un interrupteur ; l'accès aux contacts est demandé au besoin.
+- **Mot de passe après création** : un agenda existant (sauf « PIMSync », cible des imports) peut devenir privé. Ses événements sont réécrits chiffrés ; les anciennes versions en clair restent dans l'historique du journal. Refusé tant qu'il reste des conflits ou des modifications locales non envoyées.
+- **Fréquence de synchronisation** réglable par téléphone, commune aux contacts et aux agendas : 15 ou 30 minutes, 1 h, 6 h, une fois par jour, ou manuelle.
+- **Réglages** regroupés : Toutes les synchros, Contact, Agenda, Diagnostic. Le contenu des exports se choisit avec des interrupteurs.
+- **Icône** de l'application : le nom PIMSync entre deux flèches (adaptative, avec version monochrome pour les icônes à thème).
+- Correctif : importer ou déplacer des événements est refusé si l'agenda « PIMSync » est masqué ou en lecture seule ici ; la synchro les aurait retirés sans les envoyer, alors qu'un déplacement avait déjà supprimé l'original.
+
 ## Version 0.2 : plusieurs agendas, agendas privés, anniversaires (12 décembre 2026, non publié, à valider)
 
 - Numérotation : l'APK passe en `0.2.N` (`PIMSync-0.2.N.apk`, pré-versions `v0.2.N`).

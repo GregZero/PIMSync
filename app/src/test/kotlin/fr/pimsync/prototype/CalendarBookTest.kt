@@ -41,6 +41,17 @@ class CalendarBookTest {
     }
 
     @Test
+    fun clearPayloadCanBeEncryptedLater() {
+        val key = CalendarCrypto.deriveKey("secret", CalendarCrypto.newSalt())
+        val clear = EventPayload.wrap("pimsync-calendar-club", series, null, 0L)
+        val payload = EventPayload.encryptClear(clear, key)
+        assertTrue(EventPayload.isEncrypted(payload))
+        assertFalse(payload.contains("Ciné"))
+        assertEquals("pimsync-calendar-club", EventPayload.calendarOf(payload))
+        assertEquals(EventPayload.unwrap(clear) { null }, EventPayload.unwrap(payload) { key })
+    }
+
+    @Test
     fun birthdaysAreParsed() {
         assertEquals(BirthdayCalendar.Birthday(1980, 5, 17), BirthdayCalendar.parse("1980-05-17"))
         assertEquals(BirthdayCalendar.Birthday(null, 5, 17), BirthdayCalendar.parse("--05-17"))

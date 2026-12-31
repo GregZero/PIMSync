@@ -15,9 +15,11 @@ import android.provider.CalendarContract.Events
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import fr.pimsync.engine.ConflictHeads
+import fr.pimsync.engine.JournalLock
 import fr.pimsync.engine.ObjectInspection
 import fr.pimsync.engine.ObjectState
 import fr.pimsync.engine.PimSyncEngine
+import fr.pimsync.engine.SnapshotStore
 import fr.pimsync.engine.VersionVector
 import org.json.JSONObject
 import java.io.IOException
@@ -29,7 +31,13 @@ import java.util.UUID
  * on envoie d'abord les modifications locales (DIRTY), puis on applique le journal.
  */
 class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreadedSyncAdapter(context, true, false) {
-    override fun onPerformSync(account: Account, extras: Bundle, authority: String, provider: ContentProviderClient, syncResult: SyncResult) {
+    override fun onPerformSync(account: Account, extras: Bundle, authority: String, provider: ContentProviderClient, syncResult: SyncResult) =
+        Busy.sync(authority, "Synchronisation de l’agenda…") {
+            JournalLock.write { synchronize(account, syncResult) }
+            PimSyncSchedule.noteRun(context, authority, extras)
+        }
+
+    private fun synchronize(account: Account, syncResult: SyncResult) {
         val preferences = context.getSharedPreferences("pimsync-prototype", Context.MODE_PRIVATE)
         // Tant que l'utilisateur n'a pas activé l'agenda, Android peut lancer ce synchroniseur : on ne fait rien.
         if (!preferences.getBoolean(PimSyncCalendar.PREFERENCE_ENABLED, false)) return
@@ -40,7 +48,7 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
             val root = DocumentFile.fromTreeUri(context, treeUri)?.takeIf { it.canRead() && it.canWrite() }
                 ?: throw IOException("Le dossier PIMSync partagé n’est pas accessible.")
             val deviceId = DeviceIdentity.current(context, preferences)
-            val store = SafOperationStore(context.contentResolver, root, deviceId)
+            val store = SnapshotStore(SafOperationStore(context, root, deviceId))
             val journalRead = store.readAll()
             check(journalRead.invalidRecords.isEmpty()) {
                 "Le journal contient un fichier incomplet ou écrit par une version plus récente de PIMSync. " +
@@ -65,7 +73,7 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
                 .putInt(PimSyncCalendar.PREFERENCE_CONFLICT_COUNT, conflictCount)
                 .putBoolean(PimSyncCalendar.PREFERENCE_LAST_OK, true)
                 .apply()
-            CalendarExport.runIfDue(context)
+            Backup.runIfDue(context)
             save(preferences, "Réussite — journal : $journalCount événement(s) actif(s) ; Agenda Android : $eventCount événement(s) dans ${calendars.size} agenda(s) PIMSync affiché(s) ici.$notice")
         } catch (error: Exception) {
             Log.e(TAG, "Synchronisation de l’agenda PIMSync impossible", error)
@@ -126,6 +134,10 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
         }
         PimSyncCalendar.ourCalendars(context, account).forEach { (id, name) ->
             val defId = PimSyncCalendar.defIdOf(name)
+            // Agenda devenu privé ailleurs : on garde les modifications pas encore envoyées jusqu'à la saisie du mot de passe.
+            val def = defs[defId]
+            if (def != null && def.isPrivate && CalendarSettings.key(context, def) == null &&
+                CalendarSettings.mode(context, def.objectId) != CalendarMode.HIDDEN && PimSyncCalendar.hasPendingChanges(context, id)) return@forEach
             if (name != PimSyncCalendar.BIRTHDAYS_NAME && (defId == null || defId !in shown)) PimSyncCalendar.deleteCalendar(context, id, account)
         }
         return shown
@@ -156,7 +168,8 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
                 PimSyncCalendar.deleteSeries(context, masterId)
                 continue
             }
-            val key = if (defs[defId]?.isPrivate == true) CalendarSettings.key(context, defId) ?: continue else null
+            val def = defs[defId]
+            val key = if (def != null && def.isPrivate) CalendarSettings.key(context, def) ?: continue else null
             // Une exception supprimée revient à l'occurrence normale : on la retire avant de relire la série.
             context.contentResolver.delete(eventsUri, "${Events.ORIGINAL_ID} = ? AND ${Events.DELETED} = 1", arrayOf(masterId.toString()))
             val objectId = ownId ?: "${PimSyncCalendar.EVENT_PREFIX}${UUID.randomUUID()}"
@@ -238,8 +251,17 @@ class PimSyncCalendarSyncService : Service() {
 
 /** Objets du journal que PIMSync synchronise, contacts et agenda confondus. */
 object PimSyncObjects {
-    fun isSynced(objectId: String) = objectId.startsWith(PimSyncContactsSyncAdapter.TEST_CONTACT_PREFIX) ||
-        objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)
+    /**
+     * Préfixe historique des contacts, gardé à l'écriture : un téléphone resté sur une ancienne version ignore les autres.
+     * Il ne limite rien, toute fiche du compte PIMSync le reçoit.
+     */
+    const val CONTACT_PREFIX = "pimsync-test-"
+    /** Déjà lu ici, pour pouvoir l'écrire quand plus aucun téléphone n'aura d'ancienne version. */
+    private const val NEXT_CONTACT_PREFIX = "pimsync-contact-"
+
+    fun isContact(objectId: String) = objectId.startsWith(CONTACT_PREFIX) || objectId.startsWith(NEXT_CONTACT_PREFIX)
+
+    fun isSynced(objectId: String) = isContact(objectId) || objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)
 
     fun conflictIds(all: List<fr.pimsync.engine.ObjectInspection>): Set<String> =
         all.filter { isSynced(it.objectId) && it.state is ObjectState.Conflict }.map { it.objectId }.toSet()
