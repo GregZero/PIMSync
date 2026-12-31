@@ -22,7 +22,7 @@ object ContactMerge {
             { all -> all.first().withEmails(all.flatMap(::emails).distinctBy { it.value.trim().lowercase() }) }),
         "Adresses" to Field({ into, from -> into.copy(addresses = from.addresses) },
             { all -> all.first().copy(addresses = all.flatMap { it.addresses }.distinctBy { it.formatted.lowercase() }) }),
-        "Organisation" to Field({ into, from -> into.copy(organization = from.organization) }),
+        "Organisation" to Field({ into, from -> into.copy(organization = from.organization, organizationDetails = from.organizationDetails) }),
         "Service" to Field({ into, from -> into.copy(department = from.department) }),
         "Fonction" to Field({ into, from -> into.copy(jobTitle = from.jobTitle) }),
         "Anniversaire" to Field({ into, from -> into.copy(birthday = from.birthday) }),
@@ -32,6 +32,8 @@ object ContactMerge {
             { all -> all.first().copy(websites = all.flatMap { it.websites }.distinctBy { it.value.trim() }) }),
         "Catégories" to Field({ into, from -> into.copy(categories = from.categories) },
             { all -> all.first().copy(categories = all.flatMap { it.categories }.distinct()) }),
+        "Favori" to Field({ into, from -> into.copy(starred = from.starred) }),
+        "Messagerie directe" to Field({ into, from -> into.copy(sendToVoicemail = from.sendToVoicemail) }),
         ContactCardFields.PHOTO to Field({ into, from -> into.copy(photo = from.photo) }),
         ContactCardFields.EXTRAS to Field({ into, from -> into.copy(extras = from.extras) },
             { all -> all.first().copy(extras = all.flatMap { it.extras }.distinct()) })

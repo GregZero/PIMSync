@@ -29,7 +29,7 @@ class ContactPayloadTest {
         fun plain(values: List<PimLabeledValue>) = values.map { it.copy(androidType = null) }
         val shifted = card.addresses.map { it.copy(poBox = it.street, extended = it.poBox, street = it.extended, label = "") }
         return VCardCodec.encode(card.copy(photo = "", extras = emptyList(), typedPhones = plain(card.typedPhones), addresses = shifted))
-            .replace("X-PIMSYNC-FORMAT:2\r\n", "")
+            .replace("X-PIMSYNC-FORMAT:3\r\n", "")
     }
 
     private fun read(operation: Operation) = ContactPayload.read(operation, journal.operations)
@@ -50,8 +50,90 @@ class ContactPayloadTest {
         assertEquals("", VCardCodec.decode(VCardCodec.encode(card)).displayName)
     }
 
+    private val callingCard = PimExtraRow(VCardCodec.CALLING_CARD, mapOf(1 to "a;b", 14 to "7"), 1, "sha256:" + "0f".repeat(32))
+
+    /** Ce qu'écrivait la 0.3.58 : elle ne connaît ni la fiche d'appel, ni le favori, ni la prononciation. */
+    private fun format2(card: PimContactCard): String = VCardCodec.encode(card.copy(
+        extras = card.extras.filter { it.mimeType in VCardCodec.FORMAT_2_TYPES }, starred = null, sendToVoicemail = null, organizationDetails = emptyMap(),
+        name = card.name.copy(phoneticGiven = "")
+    )).replace("X-PIMSYNC-FORMAT:3\r\n", "X-PIMSYNC-FORMAT:2\r\n")
+
+    private fun full() = card(fax.copy(primary = 2), extras = listOf(nickname, callingCard)).copy(
+        name = PimStructuredName(given = "Zoé", phoneticGiven = "Zo-é"), organization = "Mairie", organizationDetails = mapOf(9 to "Bureau 3", 14 to "x"),
+        starred = true, sendToVoicemail = false,
+        emails = listOf("z@example.invalid"), typedEmails = listOf(PimLabeledValue("z@example.invalid", "home", primary = 0, displayName = "Zoé: \"D\"; x"))
+    )
+
     @Test
-    fun `an unknown extra row type is refused`() {
+    fun `every Android field survives the journal and a vcf file`() {
+        val inline = full().let { it.copy(extras = it.extras + PimExtraRow("vnd.example/custom", mapOf(3 to "z"), 0, "QUJD".repeat(100))) }
+        assertEquals(inline, VCardCodec.decode(VCardCodec.encode(inline)))
+        assertEquals(inline, VCardFileImport.parse(VCardCodec.encode(inline)).single())
+        assertEquals(setOf(callingCard.blob), ContactBlob.referencesIn(VCardCodec.encode(full())))
+    }
+
+    @Test
+    fun `an edit from version 0_3_58 keeps what it does not know but may remove the rest`() {
+        a.upsert("c", VCardCodec.encode(full()))
+        val edited = read(b.upsert("c", format2(full().copy(extras = emptyList(), jobTitle = "Maire"))))
+        assertEquals(listOf(callingCard), edited.extras) // le surnom, connu de la 0.3.58, a vraiment été retiré
+        assertEquals("Maire", edited.jobTitle)
+        assertEquals(true, edited.starred)
+        assertEquals("Zo-é", edited.name.phoneticGiven)
+        assertEquals("Bureau 3", edited.organizationDetails[9])
+        assertEquals(2, edited.typedPhones.single().primary)
+    }
+
+    @Test
+    fun `a calling card removed by an up to date phone stays removed`() {
+        a.upsert("c", VCardCodec.encode(full())); a.upsert("c", VCardCodec.encode(full().copy(extras = emptyList())))
+        assertTrue(read(b.upsert("c", format2(full().copy(extras = emptyList())))).extras.isEmpty())
+    }
+
+    @Test
+    fun `a calling card of this phone only is sent, a removed nickname is not`() {
+        assertTrue(ContactPayload.hasMore(card(extras = listOf(callingCard)), card(), 2))
+        assertFalse(ContactPayload.hasMore(card(extras = listOf(nickname)), card(), 2))
+        assertFalse(ContactPayload.hasMore(card(extras = listOf(callingCard)), card(), 3))
+        assertFalse(ContactPayload.hasMore(card().copy(starred = true), card(), 2))
+    }
+
+    @Test
+    fun `a favourite is only cleared when the journal knew about it`() {
+        assertEquals(null, ContactPayload.withClearedFlags(card(fax), card(fax)).starred)
+        assertEquals(false, ContactPayload.withClearedFlags(card(fax), card(fax).copy(starred = true)).starred)
+        assertEquals(0, ContactPayload.withClearedFlags(card(fax), card(fax.copy(primary = 2))).typedPhones.single().primary)
+        assertEquals(true, ContactPayload.fillFlags(card(), card().copy(starred = true)).starred)
+        assertEquals(false, ContactPayload.fillFlags(card().copy(starred = false), card().copy(starred = true)).starred)
+    }
+
+    @Test
+    fun `a reference to something inside the phone is not portable`() {
+        fun row(value: String, blob: String = "") = PimExtraRow(VCardCodec.CALLING_CARD, mapOf(1 to value), 1, blob)
+        assertFalse(VCardCodec.isPortable(row("content://com.example/1", "QUJD")))
+        assertFalse(VCardCodec.isPortable(row("12")))
+        assertTrue(VCardCodec.isPortable(row("12", "QUJD")))
+        assertTrue(VCardCodec.isPortable(row("https://example.invalid/a.jpg")))
+        assertTrue(VCardCodec.isPortable(PimExtraRow("vnd.example/custom", mapOf(1 to "12"))))
+    }
+
+    @Test
+    fun `what a copy lacks is named`() {
+        assertEquals(emptyList<String>(), ContactPayload.lost(full().copy(photo = "QUJD"), full().copy(photo = "REVG", sendToVoicemail = null)))
+        assertEquals(listOf("Photo", "Autres informations"), ContactPayload.lost(full().copy(photo = "QUJD"), full().copy(extras = listOf(nickname))))
+    }
+
+    @Test
+    fun `the inspector never shows a value`() {
+        assertEquals("texte, 4 caractères", ContactInspector.text("Marc"))
+        assertEquals("nombre", ContactInspector.text("0612345678"))
+        assertEquals("nombre", ContactInspector.text("3117"))
+        assertEquals("nombre 2", ContactInspector.text("2", showNumber = true))
+        assertEquals("adresse content://", ContactInspector.text("content://secret/1"))
+    }
+
+    @Test
+    fun `a row with its own field or a local group is refused as an extra row`() {
         val text = VCardCodec.encode(card()).replace("END:VCARD", "X-PIMSYNC-DATA:vnd.android.cursor.item/group_membership;1\r\nEND:VCARD")
         assertTrue(VCardCodec.decode(text).extras.isEmpty())
     }

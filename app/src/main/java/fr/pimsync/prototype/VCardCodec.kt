@@ -19,25 +19,43 @@ data class PimContactCard(
     val categories: List<String> = emptyList(),
     /** Image JPEG encodée en base64, vide sans photo. */
     val photo: String = "",
-    val extras: List<PimExtraRow> = emptyList()
+    val extras: List<PimExtraRow> = emptyList(),
+    /** Colonnes de la première société qui n'ont pas de champ ci-dessus (description du poste, bureau, symbole…). */
+    val organizationDetails: Map<Int, String> = emptyMap(),
+    /** Favori ; nul quand l'information n'a jamais été donnée, ce qui n'est pas « retiré des favoris ». */
+    val starred: Boolean? = null,
+    /** Appels envoyés directement à la messagerie ; nul : voir [starred]. */
+    val sendToVoicemail: Boolean? = null
 )
 
 /**
- * Ligne de la fiche sans équivalent simple en vCard 3.0 (surnom, relation, messagerie, autre date…), gardée telle
- * qu'Android la range : type de donnée et colonnes DATA1 à DATA10.
+ * Ligne de la fiche sans équivalent simple en vCard 3.0 (surnom, relation, messagerie, fiche d'appel, donnée d'une autre
+ * application…), gardée telle qu'Android la range : type de donnée et colonnes DATA1 à DATA14.
+ * [primary] : 0, 1 (principale de la fiche) ou 2 (principale du contact). [blob] : contenu binaire de DATA15, en base64
+ * ou, dans le journal, référence `sha256:…` vers un fichier du dossier partagé.
  */
-data class PimExtraRow(val mimeType: String, val columns: Map<Int, String>)
+data class PimExtraRow(val mimeType: String, val columns: Map<Int, String>, val primary: Int = 0, val blob: String = "")
 
 data class PimStructuredName(
     val family: String = "",
     val given: String = "",
     val additional: String = "",
     val prefix: String = "",
-    val suffix: String = ""
+    val suffix: String = "",
+    val phoneticFamily: String = "",
+    val phoneticGiven: String = "",
+    val phoneticMiddle: String = ""
 )
 
-/** [androidType] : type Android précis (télécopie, principal…) quand [type] ne sait dire que « other ». */
-data class PimLabeledValue(val value: String, val type: String = "other", val label: String = "", val androidType: Int? = null)
+/**
+ * [androidType] : type Android précis (télécopie, principal…) quand [type] ne sait dire que « other ».
+ * [primary] : numéro ou adresse par défaut, comme [PimExtraRow.primary] ; nul si l'information n'a jamais été donnée.
+ * [displayName] : nom affiché d'une adresse e-mail.
+ */
+data class PimLabeledValue(
+    val value: String, val type: String = "other", val label: String = "", val androidType: Int? = null,
+    val primary: Int? = null, val displayName: String = ""
+)
 
 data class PimPostalAddress(
     val type: String = "other",
@@ -61,10 +79,37 @@ object VCardCodec {
     private const val NO_NAME = "X-PIMSYNC-NO-NAME"
     private const val EXTRA = "X-PIMSYNC-DATA"
     private const val ANDROID_TYPE = "X-PIMSYNC-TYPE"
-    private const val EXTRA_COLUMNS = 10
+    private const val PRIMARY = "X-PIMSYNC-PRIMARY"
+    private const val DISPLAY = "X-PIMSYNC-DISPLAY"
+    private const val ORGANIZATION = "X-PIMSYNC-ORG-DETAILS"
+    private const val STARRED = "X-PIMSYNC-STARRED"
+    private const val VOICEMAIL = "X-PIMSYNC-VOICEMAIL"
+    const val EXTRA_COLUMNS = 14
+    /** Format écrit : 2 depuis la 0.3.58 (photo, surnom…), 3 quand toutes les données d'Android sont gardées. */
+    const val FORMAT = 3
+    const val CALLING_CARD = "vnd.android.cursor.item/calling_card"
 
-    /** Lignes supplémentaires acceptées : le journal ne doit pas pouvoir écrire n'importe quel type de donnée dans Contacts. */
-    val EXTRA_TYPES = setOf(
+    /** Types qui ont leur propre champ, ou dont le contenu n'a de sens que sur un téléphone (groupes) : jamais en ligne supplémentaire. */
+    private val DEDICATED_TYPES = setOf(
+        "vnd.android.cursor.item/name", "vnd.android.cursor.item/phone_v2", "vnd.android.cursor.item/email_v2",
+        "vnd.android.cursor.item/postal-address_v2", "vnd.android.cursor.item/note", "vnd.android.cursor.item/website",
+        "vnd.android.cursor.item/photo", "vnd.android.cursor.item/group_membership"
+    )
+    private val MIME = Regex("[A-Za-z0-9._+-]{1,80}/[A-Za-z0-9._+-]{1,120}")
+    private val LOCAL_REFERENCE = Regex("^(content|file|android\\.resource)://|^/(data|storage|sdcard)/", RegexOption.IGNORE_CASE)
+
+    fun isExtraType(mimeType: String): Boolean = mimeType !in DEDICATED_TYPES && MIME.matches(mimeType)
+
+    /** Une adresse interne au téléphone (content://…) ne mène à rien sur un autre : la ligne ne peut pas voyager. */
+    fun isPortable(row: PimExtraRow): Boolean = row.columns.values.none { LOCAL_REFERENCE.containsMatchIn(it) } &&
+        // Fiche d'appel sans image ni lien web : l'image est rangée ailleurs, sous une forme inconnue.
+        (row.mimeType != CALLING_CARD || row.blob.isNotEmpty() || row.columns.values.any { it.startsWith("http", ignoreCase = true) })
+
+    fun format(payload: String): Int =
+        payload.substringAfter("\n$FORMAT_LINE:", "").takeWhile(Char::isDigit).toIntOrNull() ?: 1
+
+    /** Lignes supplémentaires que la 0.3.58 savait déjà garder. */
+    val FORMAT_2_TYPES = setOf(
         "vnd.android.cursor.item/nickname", "vnd.android.cursor.item/im", "vnd.android.cursor.item/relation",
         "vnd.android.cursor.item/contact_event", "vnd.android.cursor.item/sip_address", "vnd.android.cursor.item/organization"
     )
@@ -74,7 +119,7 @@ object VCardCodec {
 
     fun encode(card: PimContactCard): String = buildString {
         append("BEGIN:VCARD\r\nVERSION:3.0\r\n")
-        append("$FORMAT_LINE:2\r\n")
+        append("$FORMAT_LINE:$FORMAT\r\n")
         // FN est obligatoire en vCard : une fiche sans nom (société, numéro seul) y met ce qui l'identifie.
         val fallback = listOf(card.organization, card.phones.firstOrNull().orEmpty(), card.typedPhones.firstOrNull()?.value.orEmpty(),
             card.emails.firstOrNull().orEmpty(), "Contact sans nom").first(String::isNotBlank)
@@ -86,6 +131,9 @@ object VCardCodec {
         } else if (card.displayName.isNotBlank()) {
             // Backward compatibility for contacts created by early PIMSync versions.
             append("N:${escape(card.displayName)};;;;\r\n")
+        }
+        listOf("FIRST" to name.phoneticGiven, "MIDDLE" to name.phoneticMiddle, "LAST" to name.phoneticFamily).forEach { (part, value) ->
+            if (value.isNotBlank()) append("X-PHONETIC-$part-NAME:${escape(value)}\r\n")
         }
         val phoneValues = card.typedPhones.ifEmpty { card.phones.map { PimLabeledValue(it) } }
         phoneValues.forEach { append(labeledLine("TEL", it)) }
@@ -102,13 +150,20 @@ object VCardCodec {
         if (card.organization.isNotBlank() || card.department.isNotBlank()) {
             append("ORG:${listOf(card.organization, card.department).joinToString(";") { escape(it) }}\r\n")
         }
+        if (card.organizationDetails.isNotEmpty()) {
+            append("$ORGANIZATION:${(1..EXTRA_COLUMNS).joinToString(";") { escape(card.organizationDetails[it].orEmpty()) }}\r\n")
+        }
+        card.starred?.let { append("$STARRED:${if (it) 1 else 0}\r\n") }
+        card.sendToVoicemail?.let { append("$VOICEMAIL:${if (it) 1 else 0}\r\n") }
         if (card.jobTitle.isNotBlank()) append("TITLE:${escape(card.jobTitle)}\r\n")
         if (card.birthday.isNotBlank()) append("BDAY:${escape(card.birthday)}\r\n")
         card.notes.forEach { append("NOTE:${escape(it)}\r\n") }
         card.websites.forEach { append(labeledLine("URL", it)) }
         if (card.categories.isNotEmpty()) append("CATEGORIES:${card.categories.joinToString(",") { escape(it) }}\r\n")
-        card.extras.filter { it.mimeType in EXTRA_TYPES }.forEach { extra ->
-            append("$EXTRA:${escape(extra.mimeType)};${(1..EXTRA_COLUMNS).joinToString(";") { escape(extra.columns[it].orEmpty()) }}\r\n")
+        card.extras.filter { isExtraType(it.mimeType) }.forEach { extra ->
+            // La 0.3.58 lit les dix premières colonnes et ignore la suite.
+            append("$EXTRA:${escape(extra.mimeType)};${(1..EXTRA_COLUMNS).joinToString(";") { escape(extra.columns[it].orEmpty()) }};${extra.primary};\r\n")
+            extra.blob.chunked(74).forEach { append(' ').append(it).append("\r\n") }
         }
         if (card.photo.isNotEmpty()) {
             append("PHOTO;ENCODING=b;TYPE=JPEG:\r\n")
@@ -140,6 +195,12 @@ object VCardCodec {
         var photo = ""
         var unnamed = false
         val extras = mutableListOf<PimExtraRow>()
+        var organizationDetails = emptyMap<Int, String>()
+        var starred: Boolean? = null
+        var sendToVoicemail: Boolean? = null
+        val phonetic = mutableMapOf<String, String>()
+        fun columns(parts: List<String>, offset: Int) =
+            (1..EXTRA_COLUMNS).associateWith { parts.getOrElse(it - 1 + offset) { "" } }.filterValues(String::isNotEmpty)
 
         for (line in lines) {
             val separator = indexOfUnquoted(line, ':')
@@ -164,8 +225,8 @@ object VCardCodec {
                     val parts = splitEscaped(raw, ';').map(::unescape)
                     name = PimStructuredName(parts.getOrElse(0) { "" }, parts.getOrElse(1) { "" }, parts.getOrElse(2) { "" }, parts.getOrElse(3) { "" }, parts.getOrElse(4) { "" })
                 }
-                "TEL" -> phones += PimLabeledValue(unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty(), params[ANDROID_TYPE]?.toIntOrNull())
-                "EMAIL" -> emails += PimLabeledValue(unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty(), params[ANDROID_TYPE]?.toIntOrNull())
+                "TEL" -> phones += labeledValue(raw, params)
+                "EMAIL" -> emails += labeledValue(raw, params)
                 "ADR" -> {
                     val p = splitEscaped(raw, ';').map(::unescape)
                     addresses += PimPostalAddress(
@@ -182,15 +243,18 @@ object VCardCodec {
                 "TITLE" -> jobTitle = unescape(raw)
                 "BDAY" -> birthday = unescape(raw)
                 "NOTE" -> notes += unescape(raw)
-                "URL" -> websites += PimLabeledValue(unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty(), params[ANDROID_TYPE]?.toIntOrNull())
+                "URL" -> websites += labeledValue(raw, params)
                 "PHOTO" -> if (photo.isEmpty()) photo = photoData(raw, params["ENCODING"])
                 NO_NAME -> unnamed = true
+                ORGANIZATION -> organizationDetails = columns(splitEscaped(raw, ';').map(::unescape), 0)
+                STARRED -> starred = raw.trim() == "1"
+                VOICEMAIL -> sendToVoicemail = raw.trim() == "1"
+                "X-PHONETIC-FIRST-NAME", "X-PHONETIC-MIDDLE-NAME", "X-PHONETIC-LAST-NAME" -> phonetic[property] = unescape(raw)
                 EXTRA -> {
                     val p = splitEscaped(raw, ';').map(::unescape)
-                    if (p.first() in EXTRA_TYPES) {
-                        val columns = (1..EXTRA_COLUMNS).associateWith { p.getOrElse(it) { "" } }.filterValues(String::isNotEmpty)
-                        if (columns.isNotEmpty()) extras += PimExtraRow(p.first(), columns)
-                    }
+                    val row = PimExtraRow(p.first(), columns(p, 1), p.getOrElse(EXTRA_COLUMNS + 1) { "" }.toIntOrNull()?.coerceIn(0, 2) ?: 0,
+                        p.getOrElse(EXTRA_COLUMNS + 2) { "" })
+                    if (isExtraType(row.mimeType) && isPortable(row) && (row.columns.isNotEmpty() || row.blob.isNotEmpty())) extras += row
                 }
                 "CATEGORIES" -> categories += splitEscaped(raw, ',').map(::unescape).filter(String::isNotBlank)
             }
@@ -199,7 +263,11 @@ object VCardCodec {
             displayName = if (unnamed) "" else displayName,
             phones = phones.map { it.value },
             emails = emails.map { it.value },
-            name = if (unnamed) PimStructuredName() else name,
+            name = if (unnamed) PimStructuredName() else name.copy(
+                phoneticGiven = phonetic["X-PHONETIC-FIRST-NAME"].orEmpty(),
+                phoneticMiddle = phonetic["X-PHONETIC-MIDDLE-NAME"].orEmpty(),
+                phoneticFamily = phonetic["X-PHONETIC-LAST-NAME"].orEmpty()
+            ),
             typedPhones = phones,
             typedEmails = emails,
             addresses = addresses,
@@ -211,7 +279,10 @@ object VCardCodec {
             websites = websites,
             categories = categories,
             photo = photo,
-            extras = extras
+            extras = extras,
+            organizationDetails = organizationDetails,
+            starred = starred,
+            sendToVoicemail = sendToVoicemail
         )
     }
 
@@ -225,10 +296,17 @@ object VCardCodec {
         return data.filterNot(Char::isWhitespace).takeIf { text -> text.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' } }.orEmpty()
     }
 
+    private fun labeledValue(raw: String, params: Map<String, String>) = PimLabeledValue(
+        unescape(raw), normalizedType(params["TYPE"]), params["X-ABLABEL"].orEmpty(), params[ANDROID_TYPE]?.toIntOrNull(),
+        params[PRIMARY]?.toIntOrNull()?.coerceIn(0, 2), params[DISPLAY].orEmpty()
+    )
+
     private fun labeledLine(property: String, value: PimLabeledValue): String = buildString {
         append("$property;TYPE=${parameter(value.type)}")
         if (value.label.isNotBlank()) append(";X-ABLABEL=\"${quoteParameter(value.label)}\"")
         if (value.androidType != null) append(";$ANDROID_TYPE=${value.androidType}")
+        if (value.primary != null) append(";$PRIMARY=${value.primary}")
+        if (value.displayName.isNotBlank()) append(";$DISPLAY=\"${quoteParameter(value.displayName)}\"")
         append(":${escape(value.value)}\r\n")
     }
 

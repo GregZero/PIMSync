@@ -77,15 +77,17 @@ object Backup {
         val now = System.currentTimeMillis()
         val contacts = included(BackupSources.CONTACTS)
         val calendars = included(BackupSources.CALENDARS)
+        val files = if (contacts || calendars) store(context) else null
+        val operations = files?.readAll()?.operations.orEmpty().filter { if (isCalendar(it.objectId)) calendars else contacts }
         val content = BackupContent(
             device = device,
             createdAtMillis = now,
-            operations = if (!contacts && !calendars) emptyList() else store(context).readAll().operations.filter {
-                if (isCalendar(it.objectId)) calendars else contacts
-            },
+            operations = operations,
+            images = operations.filter { PimSyncObjects.isContact(it.objectId) }.flatMap { ContactBlob.referencesIn(it.payload.orEmpty()) }.distinct()
+                .mapNotNull { reference -> files?.readBlob(reference)?.let { reference to it } }.toMap(),
             settings = if (!included(BackupSources.SETTINGS)) emptyMap() else preferences.all.filter { (name, value) -> value != null && (name in SETTINGS || name.startsWith(MODE_PREFIX)) }.mapValues { it.value!! },
             keys = if (!calendars) emptyMap() else preferences.all.filterKeys { it.startsWith(KEY_PREFIX) }.map { it.key.removePrefix(KEY_PREFIX) to it.value.toString() }.toMap(),
-            contactsVcf = if (contacts && granted(context, Manifest.permission.READ_CONTACTS)) export { ContactExport.exportAll(context, it, all = false) } else null,
+            contactsVcf = if (contacts && granted(context, Manifest.permission.READ_CONTACTS)) export { ContactExport.exportAll(context, it, all = false, images = false) } else null,
             calendarsIcs = if (calendars && PimSyncCalendar.hasPermissions(context)) export { CalendarExport.exportAll(context, it, all = false) } else null,
             others = BackupSources.others(context).filter { included(it.id) }.map { BackupOther(it.label, it.kind, it.count, it.read()) }
         )
@@ -138,11 +140,14 @@ object Backup {
             check(PimSyncCalendar.ready(context)) { "active d’abord l’agenda PIMSync dans Réglages." }
             PimSyncCalendar.importTarget(context)
         }
-        val engine = PimSyncEngine(SnapshotStore(store(context)), DeviceIdentity.current(context, prefs(context)))
+        val files = store(context)
+        val engine = PimSyncEngine(SnapshotStore(files), DeviceIdentity.current(context, prefs(context)))
         val saved = BackupArchive.engineOf(content).inspectAll().filter { if (isCalendar(it.objectId)) choice.calendars else choice.contacts }
         val plan = BackupRestore.plan(engine.inspectAll(), saved, choice.includeChanged) { id ->
             listOfNotNull(CalendarSettings.key(context, id), content.keys[id]?.let { runCatching { CalendarCrypto.keyFromText(it) }.getOrNull() })
         }
+        // Les images avant les fiches qui les citent.
+        plan.writes.flatMap { ContactBlob.referencesIn(it.payload) }.distinct().mapNotNull(content.images::get).forEach(files::writeBlob)
         BackupRestore.apply(engine, plan)
         val keys = BackupRestore.usableKeys(engine.inspectAll(), if (choice.calendars) content.keys else emptyMap()) { CalendarSettings.key(context, it) != null }
         keys.forEach { (id, key) -> CalendarSettings.setKey(context, id, key) }

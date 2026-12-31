@@ -32,7 +32,9 @@ class BackupContent(
     val keys: Map<String, String> = emptyMap(),
     val contactsVcf: ByteArray? = null,
     val calendarsIcs: ByteArray? = null,
-    val others: List<BackupOther> = emptyList()
+    val others: List<BackupOther> = emptyList(),
+    /** Images citées par les fiches de [operations] (voir [ContactBlob]) : référence → contenu. */
+    val images: Map<String, ByteArray> = emptyMap()
 )
 
 /** L'archive est protégée : il faut un mot de passe, ou celui donné est faux. */
@@ -44,10 +46,11 @@ object BackupArchive {
     private const val INFO = "pimsync.json"
     private const val HISTORY = "historique.json"
     private const val KEYS = "cles-agendas-prives.json"
+    private const val IMAGES = "images/"
     private const val CONTACTS = "contacts.vcf"
     private const val CALENDARS = "agendas.ics"
     /** Garde-fou contre une archive piégée ou abîmée qui remplirait la mémoire. */
-    private const val MAX_BYTES = 100L * 1024L * 1024L
+    private const val MAX_BYTES = 200L * 1024L * 1024L
 
     fun write(content: BackupContent, password: CharArray?, out: OutputStream) {
         val zip = if (password == null) ZipOutputStream(out) else ZipOutputStream(out, password)
@@ -73,6 +76,7 @@ object BackupArchive {
                     others.forEach { (file, other) -> put(JSONObject().put("fichier", file).put("nom", other.label).put("type", other.kind.name).put("nombre", other.count)) }
                 }).toString(2).toByteArray())
             entry(HISTORY, JSONArray().apply { content.operations.forEach { put(OperationJson.encode(it)) } }.toString().toByteArray())
+            content.images.forEach { (reference, bytes) -> entry(IMAGES + reference.removePrefix(ContactBlob.PREFIX) + ".bin", bytes) }
             content.contactsVcf?.let { entry(CONTACTS, it) }
             content.calendarsIcs?.let { entry(CALENDARS, it) }
             others.forEach { (file, other) -> entry(file, other.bytes) }
@@ -118,6 +122,8 @@ object BackupArchive {
             operations = (0 until history.length()).map { OperationJson.decode(history.getJSONObject(it)) },
             settings = settings.keys().asSequence().associateWith { settings.get(it) },
             keys = keys.keys().asSequence().associateWith { keys.getString(it) },
+            // Le nom d'un fichier ne prouve rien : la référence est recalculée.
+            images = files.filterKeys { it.startsWith(IMAGES) }.values.associateBy(ContactBlob::reference),
             contactsVcf = files[CONTACTS],
             calendarsIcs = files[CALENDARS],
             others = info.optJSONArray("autres")?.let { list -> others(list, files) } ?: mixed(files)

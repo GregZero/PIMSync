@@ -4,7 +4,19 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Version 0.3 : fiabilité et vrais contacts (30 décembre 2026, non publié, à valider)
+## Toutes les données d'un contact (31 décembre 2026, non publié, à valider)
+
+Retour de Greg sur l'APK 0.3.58 : « Déplacer vers PIMSync » fonctionne, mais la fiche d'appel du contact a été perdue, et une fiche d'appel ajoutée ensuite n'arrivait pas sur l'autre téléphone. Inventaire complet : `docs/donnees-contact.md`.
+
+- **Synchronisés en plus** : fiche d'appel, favori, numéro et e-mail par défaut, prononciation du nom, détails de société (bureau, description…), « appels vers la messagerie », et toute donnée d'une autre application, gardée telle quelle.
+- **Déplacer** : la copie est relue et comparée à l'original. S'il manque quelque chose, l'original n'est pas supprimé et l'écran dit quoi. Les libellés d'un autre compte deviennent des catégories ; la sonnerie et la SIM préférée suivent, car on reste sur le même téléphone.
+- **Images des fiches d'appel** : gardées sans perte, un seul fichier par image dans le dossier partagé, comprises dans la sauvegarde.
+- **Mise à jour** : une fiche d'appel ajoutée avec la 0.3.58 est envoyée à la première synchro. Un téléphone resté en 0.3.58 ne l'affiche pas, mais ne l'efface pas ailleurs.
+- **Contacts** propose plus de champs pour un contact PIMSync : surnom, messagerie, relation, SIP, télécopie, pager…
+- **Diagnostic** : « Voir comment Android range un contact » liste les types de données et leurs tailles, jamais les valeurs.
+- 9 tests ajoutés. L'emplacement exact de l'image d'une fiche d'appel n'est pas documenté par Google : à confirmer sur téléphone.
+
+## Version 0.3 : fiabilité et vrais contacts (30 décembre 2026, APK 0.3.58, à valider)
 
 - **Adresses** : la rue arrivait comme boîte postale sur l'autre téléphone. C'est corrigé, et les adresses déjà décalées sont remises en ordre à la première synchro.
 - **Photos** : synchronisées (400 pixels au plus, environ 60 Ko au maximum) et comprises dans l'export .vcf et la sauvegarde. Une photo inchangée n'est pas recompressée.

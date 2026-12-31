@@ -428,6 +428,7 @@ class MainActivity : Activity() {
 
         addView(sectionTitle("Diagnostic et outils de test"))
         addView(secondaryButton("Vérifier si Android autorise l’écriture dans PIMSync") { diagnoseWritableAccount() }, UiKit.matchWidth())
+        addView(secondaryButton("Voir comment Android range un contact") { inspectContact() }, UiKit.matchWidth(dp(8)))
         addView(secondaryButton("Créer un contact fictif dans le journal partagé") { createPimSyncTestContact() }, UiKit.matchWidth(dp(8)))
     }
 
@@ -859,6 +860,31 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun inspectContact() {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            status.text = "Autorise d’abord l’accès aux contacts."
+            return
+        }
+        try {
+            startActivityForResult(Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI), REQUEST_INSPECT_CONTACT)
+        } catch (_: android.content.ActivityNotFoundException) {
+            status.text = "Aucune application Contacts ne permet de choisir un contact."
+        }
+    }
+
+    private fun showContactContent(uri: Uri) = Busy.thread("pimsync-inspect", "Lecture du contact…") {
+        val text = runCatching { ContactInspector.describe(this, uri) }.getOrElse { "Lecture impossible : ${it.message ?: it.javaClass.simpleName}" }
+        runOnUiThread {
+            if (isFinishing) return@runOnUiThread
+            AlertDialog.Builder(this).setTitle("Contenu du contact").setMessage("Aucune valeur n’est affichée, seulement leur nature.\n\n$text")
+                .setPositiveButton("Fermer", null)
+                .setNeutralButton("Copier") { _, _ ->
+                    getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Contenu du contact", text))
+                }.show()
+        }
+    }
+
     private fun diagnoseWritableAccount() {
         try {
             val account = PimSyncAccount.account()
@@ -1115,6 +1141,7 @@ class MainActivity : Activity() {
         if (backupUi.onActivityResult(requestCode, resultCode == RESULT_OK, data?.data)) return
         if (resultCode != RESULT_OK) return
         when (requestCode) {
+            REQUEST_INSPECT_CONTACT -> { data?.data?.let(::showContactContent); return }
             REQUEST_IMPORT_VCF -> { data?.data?.let { ContactImport.forwardVcf(this, it) }; return }
             REQUEST_EXPORT_FILE -> { data?.data?.let(::exportToFile); return }
             REQUEST_IMPORT_ICS -> { data?.data?.let { CalendarImport.forwardIcs(this, it) }; return }
@@ -1415,6 +1442,7 @@ class MainActivity : Activity() {
         private const val REQUEST_CALENDAR = 51
         private const val REQUEST_IMPORT_ICS = 52
         private const val REQUEST_EXPORT_ICS = 53
+        private const val REQUEST_INSPECT_CONTACT = 54
         const val ACTION_SYNC_SHORTCUT = "fr.pimsync.prototype.action.SYNC"
         private const val GUIDE_CONTACTS_STEP = 9
         private const val GUIDE_CONTACT_PREVIEW_STEP = 10

@@ -11,14 +11,19 @@ import fr.pimsync.engine.Operation
 object ContactPayload {
     fun read(operation: Operation, history: List<Operation>): PimContactCard {
         val payload = operation.payload.orEmpty()
-        val card = VCardCodec.decode(payload)
-        if (!VCardCodec.isLegacy(payload)) return card
+        val format = VCardCodec.format(payload)
+        var card = VCardCodec.decode(payload)
+        if (format >= VCardCodec.FORMAT) return card
         val ancestors = Ancestry.of(operation, history).filter { it.payload != null }
-        val complete = ancestors.firstOrNull { !VCardCodec.isLegacy(it.payload.orEmpty()) }
-        // Passée d'un ancien téléphone à l'autre, une adresse a pu tourner plusieurs fois.
-        val several = complete == null && ancestors.any { it.deviceId != operation.deviceId }
-        val repaired = card.copy(addresses = card.addresses.map { unshift(it, several) })
-        return if (complete == null) repaired else completeFrom(repaired, VCardCodec.decode(complete.payload.orEmpty()))
+        fun complete(level: Int) = ancestors.firstOrNull { VCardCodec.format(it.payload.orEmpty()) >= level }?.let { VCardCodec.decode(it.payload.orEmpty()) }
+        if (format < 2) {
+            val before = complete(2)
+            // Passée d'un ancien téléphone à l'autre, une adresse a pu tourner plusieurs fois.
+            val several = before == null && ancestors.any { it.deviceId != operation.deviceId }
+            card = card.copy(addresses = card.addresses.map { unshift(it, several) })
+            if (before != null) card = completeOld(card, before)
+        }
+        return complete(3)?.let { completeNew(card, it) } ?: card
     }
 
     /** Fiches des autres comptes contenues dans une archive : celles d'avant la 0.3 ont aussi des adresses décalées. */
@@ -37,17 +42,77 @@ object ContactPayload {
         return result
     }
 
-    /** Une ancienne version ne sait ni garder ni supprimer ces champs : s'ils manquent, c'est elle qui les a perdus. */
-    private fun completeFrom(card: PimContactCard, before: PimContactCard): PimContactCard {
+    /**
+     * Une ancienne version ne sait ni garder ni supprimer ces champs : s'ils manquent, c'est elle qui les a perdus.
+     * [level] : format que connaissait la version qui a écrit [card] ; seuls les champs plus récents sont repris de [before].
+     */
+    fun complete(card: PimContactCard, before: PimContactCard, level: Int): PimContactCard {
+        val old = if (level < 2) completeOld(card, before) else card
+        return if (level < 3) completeNew(old, before) else old
+    }
+
+    /** Champs arrivés avec le format 2 (0.3.58). */
+    private fun completeOld(card: PimContactCard, before: PimContactCard): PimContactCard {
         val labels = before.addresses.associate { it.copy(label = "") to it.label }
         return card.copy(
             photo = card.photo.ifEmpty { before.photo },
-            extras = card.extras.ifEmpty { before.extras },
+            extras = card.extras + missingRows(card, before) { it in VCardCodec.FORMAT_2_TYPES },
             typedPhones = withTypes(card.typedPhones, before.typedPhones),
             typedEmails = withTypes(card.typedEmails, before.typedEmails),
             websites = withTypes(card.websites, before.websites),
             addresses = card.addresses.map { if (it.label.isBlank()) it.copy(label = labels[it].orEmpty()) else it }
         )
+    }
+
+    /** Champs arrivés avec le format 3. */
+    private fun completeNew(card: PimContactCard, before: PimContactCard): PimContactCard = fillFlags(card, before).copy(
+        name = if (card.displayName.isBlank()) card.name else card.name.copy(
+            phoneticFamily = card.name.phoneticFamily.ifEmpty { before.name.phoneticFamily },
+            phoneticGiven = card.name.phoneticGiven.ifEmpty { before.name.phoneticGiven },
+            phoneticMiddle = card.name.phoneticMiddle.ifEmpty { before.name.phoneticMiddle }
+        ),
+        extras = card.extras + missingRows(card, before) { it !in VCardCodec.FORMAT_2_TYPES },
+        // Ces précisions appartiennent à une société : elles ne suivent pas si elle a changé.
+        organizationDetails = card.organizationDetails.ifEmpty { if (card.organization == before.organization) before.organizationDetails else emptyMap() }
+    )
+
+    private fun missingRows(card: PimContactCard, before: PimContactCard, wanted: (String) -> Boolean): List<PimExtraRow> {
+        val present = card.extras.map { it.mimeType }.toSet()
+        return before.extras.filter { wanted(it.mimeType) && it.mimeType !in present }
+    }
+
+    /** Favori, messagerie directe, numéro par défaut : là où [card] ne dit rien, ce que dit [other]. */
+    fun fillFlags(card: PimContactCard, other: PimContactCard): PimContactCard {
+        fun fill(values: List<PimLabeledValue>, from: List<PimLabeledValue>) = values.map { value ->
+            val same = from.firstOrNull { it.value == value.value }
+            value.copy(primary = value.primary ?: same?.primary, displayName = value.displayName.ifEmpty { same?.displayName.orEmpty() })
+        }
+        return card.copy(
+            starred = card.starred ?: other.starred, sendToVoicemail = card.sendToVoicemail ?: other.sendToVoicemail,
+            typedPhones = fill(card.typedPhones, other.typedPhones), typedEmails = fill(card.typedEmails, other.typedEmails)
+        )
+    }
+
+    /**
+     * La fiche lue sur le téléphone ne dit que ce qui est activé. « Plus favori » n'est écrit au journal que si [known],
+     * la dernière version connue, en parlait : sinon ce téléphone effacerait les favoris que l'autre n'a pas encore envoyés.
+     */
+    fun withClearedFlags(local: PimContactCard, known: PimContactCard?): PimContactCard {
+        if (known == null) return local
+        fun clear(values: List<PimLabeledValue>, before: List<PimLabeledValue>) = values.map { value ->
+            if (value.primary == null && before.any { it.value == value.value && it.primary != null }) value.copy(primary = 0) else value
+        }
+        return local.copy(
+            starred = local.starred ?: known.starred?.let { false }, sendToVoicemail = local.sendToVoicemail ?: known.sendToVoicemail?.let { false },
+            typedPhones = clear(local.typedPhones, known.typedPhones), typedEmails = clear(local.typedEmails, known.typedEmails)
+        )
+    }
+
+    /** La fiche telle que le téléphone la rendrait : un réglage désactivé et un réglage jamais donné y sont pareils. */
+    fun asShown(card: PimContactCard): PimContactCard {
+        fun plain(values: List<PimLabeledValue>) = values.map { it.copy(primary = it.primary?.takeIf { p -> p > 0 }) }
+        return card.copy(starred = card.starred?.takeIf { it }, sendToVoicemail = card.sendToVoicemail?.takeIf { it },
+            typedPhones = plain(card.typedPhones), typedEmails = plain(card.typedEmails))
     }
 
     private fun withTypes(values: List<PimLabeledValue>, before: List<PimLabeledValue>): List<PimLabeledValue> = values.map { value ->
@@ -56,14 +121,14 @@ object ContactPayload {
     }
 
     /**
-     * Fiche de ce téléphone, enregistrée par une ancienne version à partir de [operation] : ses adresses ont pu y être
-     * écrites décalées, et la photo ou d'autres champs oubliés. Seules les adresses qui sont exactement la forme décalée
+     * Fiche de ce téléphone, enregistrée par une ancienne version ([level]) à partir de [operation] : des champs ont pu y
+     * être oubliés et, avant la 0.3, les adresses écrites décalées. Seules les adresses qui sont exactement la forme décalée
      * du journal sont corrigées. [shared] : la même version, lue par [read].
      */
-    fun repairLocal(local: PimContactCard, operation: Operation, shared: PimContactCard): PimContactCard {
-        val completed = completeFrom(local, shared)
+    fun repairLocal(local: PimContactCard, operation: Operation, shared: PimContactCard, level: Int = 1): PimContactCard {
+        val completed = complete(local, shared, level)
         val payload = operation.payload ?: return completed
-        if (!VCardCodec.isLegacy(payload)) return completed
+        if (level > 1 || !VCardCodec.isLegacy(payload)) return completed
         val shifted = VCardCodec.decode(payload).addresses.map { it.copy(label = "") }
         val correct = shared.addresses
         return completed.copy(addresses = completed.addresses.map { address ->
@@ -72,17 +137,21 @@ object ContactPayload {
         })
     }
 
-    /** Vrai si la fiche du téléphone a une photo ou des champs que le journal n'a pas, faute d'avoir su les écrire avant. */
-    fun hasMore(local: PimContactCard, journal: PimContactCard): Boolean =
-        (local.photo.isNotEmpty() && journal.photo.isEmpty()) ||
-            (local.extras.isNotEmpty() && journal.extras.isEmpty()) ||
-            typed(local).any { it !in typed(journal) }
+    /**
+     * Vrai si la fiche du téléphone a des champs que le journal n'a pas, faute d'avoir su les écrire avant ([level]).
+     * Favori et numéro par défaut ne comptent pas : deux téléphones mis à jour ensemble se contrediraient pour rien.
+     */
+    fun hasMore(local: PimContactCard, journal: PimContactCard, level: Int = 1): Boolean =
+        !same(fillFlags(journal, local), fillFlags(complete(journal, local, level), local))
 
-    /** La fiche du journal, plus ce que seul le téléphone possède : une mise à jour reçue ne l'efface pas. */
-    fun keepLocalExtras(journal: PimContactCard, local: PimContactCard): PimContactCard = completeFrom(journal, local)
-
-    private fun typed(card: PimContactCard) =
-        (card.typedPhones + card.typedEmails + card.websites).filter { it.androidType != null }.map { it.value to it.androidType }.toSet()
+    /** Champs de [source] absents ou différents dans [copy], par leur nom affiché : avant de supprimer un original. */
+    fun lost(source: PimContactCard, copy: PimContactCard): List<String> {
+        val before = ContactCardFields.of(asShown(source)); val after = ContactCardFields.of(asShown(copy))
+        // La photo est recompressée : seule sa présence se compare.
+        return before.keys.filter { field ->
+            if (field == ContactCardFields.PHOTO) source.photo.isNotEmpty() && copy.photo.isEmpty() else before[field] != after[field]
+        }
+    }
 
     /** Même contenu, à l'ordre et à la présentation près. */
     fun same(a: PimContactCard, b: PimContactCard): Boolean = canonical(a) == canonical(b)

@@ -115,6 +115,38 @@ class SafOperationStore(
             ?: error("Le fournisseur SAF n’a pas ouvert le fichier en écriture")
     }
 
+    // --- Images des fiches (fiche d'appel…) : un fichier par contenu, nommé par son empreinte, dans le dossier du
+    // téléphone qui l'a envoyée. Les recopier dans chaque version d'une fiche ferait grossir le journal sans fin.
+
+    private val blobs: MutableMap<String, Entry> by lazy {
+        val devices = child(selectedRoot.uri, "PIMSync")?.let { child(it.uri, "devices") }
+        devices?.let { children(it.uri) }.orEmpty().filter { it.isDirectory }.mapNotNull { child(it.uri, BLOBS) }
+            .flatMap { children(it.uri) }.filter { it.size != 0L }.associateByTo(mutableMapOf()) { it.name }
+    }
+
+    /** Contenu désigné par une référence `sha256:…` ; nul tant que Syncthing ne l'a pas entièrement apporté. */
+    fun readBlob(reference: String): ByteArray? {
+        val file = blobs[blobName(reference)] ?: return null
+        val bytes = runCatching { contentResolver.openInputStream(file.uri)?.use { it.readBytes() } }.getOrNull()
+        return bytes?.takeIf { ContactBlob.reference(it) == reference }
+    }
+
+    /** À appeler avant d'écrire l'opération qui y fait référence. */
+    fun writeBlob(bytes: ByteArray): String {
+        val reference = ContactBlob.reference(bytes)
+        if (blobs[blobName(reference)]?.size == bytes.size.toLong() && readBlob(reference) != null) return reference
+        val name = blobName(reference)
+        val folder = listOf("PIMSync", "devices", ownDeviceId, BLOBS).fold(selectedRoot.uri) { parent, part -> ensureDirectory(parent, part) }
+        // Un fichier du même nom ici ne peut être que le reste d'une écriture interrompue.
+        val file = child(folder, name)?.uri ?: DocumentsContract.createDocument(contentResolver, folder, "application/octet-stream", name)
+            ?: error("Le fournisseur SAF n’a pas créé le fichier d’image")
+        contentResolver.openOutputStream(file, "wt")?.use { it.write(bytes) } ?: error("Le fournisseur SAF n’a pas ouvert le fichier d’image en écriture")
+        blobs[name] = Entry(file, name, false, 0L, bytes.size.toLong())
+        return reference
+    }
+
+    private fun blobName(reference: String) = reference.removePrefix(ContactBlob.PREFIX) + ".bin"
+
     private fun children(directory: Uri): List<Entry> {
         val listing = DocumentsContract.buildChildDocumentsUriUsingTree(directory, DocumentsContract.getDocumentId(directory))
         val cursor = contentResolver.query(listing, COLUMNS, null, null, null)
@@ -167,6 +199,7 @@ class SafOperationStore(
 
     companion object {
         private const val READERS = 4
+        private const val BLOBS = "images"
         private val COLUMNS = arrayOf(
             Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,
             Document.COLUMN_LAST_MODIFIED, Document.COLUMN_SIZE
