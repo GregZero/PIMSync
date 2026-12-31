@@ -22,7 +22,9 @@ import java.util.concurrent.Executors
 class SafOperationStore(
     context: Context,
     private val selectedRoot: DocumentFile,
-    private val ownDeviceId: String
+    private val ownDeviceId: String,
+    /** Dossier du journal dans le dossier choisi : Personnel ou Commun, jamais le même. */
+    private val folder: String = PERSONAL
 ) : OperationStore {
     private val contentResolver: ContentResolver = context.contentResolver
     private val index = JournalIndex.of(context)
@@ -31,7 +33,7 @@ class SafOperationStore(
     private class Entry(val uri: Uri, val name: String, val isDirectory: Boolean, val modifiedAtMillis: Long, val size: Long)
 
     override fun readAll(): OperationReadResult {
-        val devices = child(selectedRoot.uri, "PIMSync")?.let { child(it.uri, "devices") } ?: return OperationReadResult(emptyList())
+        val devices = child(selectedRoot.uri, folder)?.let { child(it.uri, "devices") } ?: return OperationReadResult(emptyList())
         val operations = mutableListOf<Operation>()
         val invalid = mutableListOf<String>()
         val ignored = mutableListOf<String>()
@@ -98,7 +100,7 @@ class SafOperationStore(
 
     /** Dossier de ce téléphone et noms déjà présents, demandés une seule fois pour une série d'écritures. */
     private val journal: Uri by lazy {
-        listOf("PIMSync", "devices", ownDeviceId, "operations").fold(selectedRoot.uri) { parent, name -> ensureDirectory(parent, name) }
+        listOf(folder, "devices", ownDeviceId, "operations").fold(selectedRoot.uri) { parent, name -> ensureDirectory(parent, name) }
     }
     private val ownNames: MutableSet<String> by lazy { children(journal).mapTo(mutableSetOf()) { it.name } }
 
@@ -119,7 +121,7 @@ class SafOperationStore(
     // téléphone qui l'a envoyée. Les recopier dans chaque version d'une fiche ferait grossir le journal sans fin.
 
     private val blobs: MutableMap<String, Entry> by lazy {
-        val devices = child(selectedRoot.uri, "PIMSync")?.let { child(it.uri, "devices") }
+        val devices = child(selectedRoot.uri, folder)?.let { child(it.uri, "devices") }
         devices?.let { children(it.uri) }.orEmpty().filter { it.isDirectory }.mapNotNull { child(it.uri, BLOBS) }
             .flatMap { children(it.uri) }.filter { it.size != 0L }.associateByTo(mutableMapOf()) { it.name }
     }
@@ -136,7 +138,7 @@ class SafOperationStore(
         val reference = ContactBlob.reference(bytes)
         if (blobs[blobName(reference)]?.size == bytes.size.toLong() && readBlob(reference) != null) return reference
         val name = blobName(reference)
-        val folder = listOf("PIMSync", "devices", ownDeviceId, BLOBS).fold(selectedRoot.uri) { parent, part -> ensureDirectory(parent, part) }
+        val folder = listOf(folder, "devices", ownDeviceId, BLOBS).fold(selectedRoot.uri) { parent, part -> ensureDirectory(parent, part) }
         // Un fichier du même nom ici ne peut être que le reste d'une écriture interrompue.
         val file = child(folder, name)?.uri ?: DocumentsContract.createDocument(contentResolver, folder, "application/octet-stream", name)
             ?: error("Le fournisseur SAF n’a pas créé le fichier d’image")
@@ -198,6 +200,8 @@ class SafOperationStore(
     private fun isOperationFile(name: String): Boolean = name.startsWith("op-") && name.endsWith(".json")
 
     companion object {
+        const val PERSONAL = "PIMSync"
+        const val COMMON = "PIMSync-Commun"
         private const val READERS = 4
         private const val BLOBS = "images"
         private val COLUMNS = arrayOf(

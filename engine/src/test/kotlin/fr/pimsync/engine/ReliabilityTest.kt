@@ -80,4 +80,21 @@ class ReliabilityTest {
         (1..8).map { thread { JournalLock.write { PimSyncEngine(store, "a").upsert("c", "$it") } } }.forEach { it.join() }
         assertEquals((1L..8L).toList(), store.operations.map { it.version["a"] })
     }
+
+    @Test
+    fun `the same content written on two devices is not a conflict`() {
+        val store = Store()
+        val a = PimSyncEngine(store, "a")
+        val base = a.upsert("c", "1").version
+        a.upsertFromBase("c", "same", base)
+        PimSyncEngine(store, "b").upsertFromBase("c", "same", base)
+        val state = a.inspect("c").state as ObjectState.Current
+        assertEquals("same", state.operation.payload)
+        assertTrue(store.operations.all { it.version == state.operation.version || state.operation.version.strictlyDominates(it.version) })
+        assertEquals("same", a.inspect("c").at(state.operation.version)?.payload)
+        // Une suppression face à une modification reste un conflit.
+        a.deleteFromBase("d", a.upsert("d", "1").version)
+        PimSyncEngine(store, "b").upsertFromBase("d", "2", VersionVector())
+        assertTrue(a.inspect("d").state is ObjectState.Conflict)
+    }
 }

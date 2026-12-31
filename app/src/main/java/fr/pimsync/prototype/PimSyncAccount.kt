@@ -21,6 +21,10 @@ object PimSyncAccount {
     const val PREFERENCE_LAST_SYNC_OK = "contacts_sync_last_ok"
 
     fun account() = Account(ACCOUNT_NAME, ACCOUNT_TYPE)
+
+    /** Ce que les proches partagent, à part : rien de ce compte ne peut partir dans Personnel par erreur. */
+    const val COMMON_NAME = "PIMSync Commun"
+    fun common() = Account(COMMON_NAME, ACCOUNT_TYPE)
 }
 
 class PimSyncAuthenticator(context: Context) : AbstractAccountAuthenticator(context) {

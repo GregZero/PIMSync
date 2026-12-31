@@ -36,6 +36,14 @@
             android:name=".CalendarManagerActivity"
             android:exported="false"
             android:label="Agendas" />
+        <activity
+            android:name=".SharedActivity"
+            android:exported="false"
+            android:label="Partage avec mes proches" />
+        <activity
+            android:name=".SharedContactsActivity"
+            android:exported="false"
+            android:label="Contacts partagés" />
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

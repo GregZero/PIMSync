@@ -20,6 +20,7 @@ import fr.pimsync.engine.ConflictHeads
 import fr.pimsync.engine.JournalLock
 import fr.pimsync.engine.ObjectInspection
 import fr.pimsync.engine.ObjectState
+import fr.pimsync.engine.Operation
 import fr.pimsync.engine.PimSyncEngine
 import fr.pimsync.engine.SnapshotStore
 import fr.pimsync.engine.VersionVector
@@ -27,7 +28,10 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.UUID
 
-class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreadedSyncAdapter(context, true, false) {
+/** [target] : compte dont ce synchroniseur écrit les fiches ; les fiches des proches sont dans un compte à part. */
+class PimSyncContactsSyncAdapter(
+    private val context: Context, private val target: Account = PimSyncAccount.account()
+) : AbstractThreadedSyncAdapter(context, true, false) {
     override fun onPerformSync(
         account: Account,
         extras: Bundle,
@@ -35,8 +39,9 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
         provider: ContentProviderClient,
         syncResult: SyncResult
     ) = Busy.sync(authority, "Synchronisation des contacts…") {
-            JournalLock.write { synchronize(account, syncResult) }
-            PimSyncSchedule.noteRun(context, authority, extras)
+            // Une fiche modifiée dans le compte Commun lance la même synchro, qui s'occupe des deux.
+            JournalLock.write { synchronize(target, syncResult) }
+            if (account == target) PimSyncSchedule.noteRun(context, authority, extras)
         }
 
     private fun synchronize(account: Account, syncResult: SyncResult) {
@@ -64,6 +69,8 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
             downloadPimSyncContacts(account, engine, deviceId, files)
             completeOlderContacts(account, engine, files)
             ensureUngroupedContactsVisible(account)
+            // Un souci dans Commun n'empêche jamais la synchro de Personnel, déjà faite.
+            if (CommonFolder.syncContacts(context, engine, files)) downloadPimSyncContacts(account, engine, deviceId, files)
             val allInspections = engine.inspectAll()
             val inspections = allInspections.filter { PimSyncObjects.isContact(it.objectId) }
             val journalCount = inspections.count { it.state is ObjectState.Current }
@@ -139,7 +146,7 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
             }
             val objectId = ownId ?: "${PimSyncObjects.CONTACT_PREFIX}${UUID.randomUUID()}"
             val history = journal[objectId]?.history.orEmpty()
-            val known = history.firstOrNull { it.version == base && it.payload != null }
+            val known = journal[objectId]?.at(base)?.takeIf { it.payload != null }
             val knownCard = known?.let { ContactPayload.read(it, history) }
             val read = readCard(row.id, row.photoPrint, knownCard)
             val local = read.card
@@ -264,6 +271,64 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
                 markSynced(row, inspection.objectId, version, MARK + photoPrint(row.id))
             }
         }
+    }
+
+    // --- Fiches partagées par les proches, dans le compte Commun ([target]) ---
+
+    /** Fiche reçue à afficher. [key] : clé de modification, si le mot de passe a été saisi sur ce téléphone. */
+    class Received(val operation: Operation, val from: String, val key: SharedKeys.Pair?)
+
+    /**
+     * Envoie dans Commun les fiches reçues que l'utilisateur a modifiées, s'il en a le droit ; sinon la fiche d'origine
+     * reviendra. [adopt] : fiche que l'utilisateur a créée directement dans ce compte.
+     */
+    fun uploadReceived(journal: SharedJournal, engine: PimSyncEngine, received: Map<String, Received>, adopt: (ReadContact) -> Unit) {
+        for (row in readRows(target, "${ContactsContract.RawContacts.DIRTY} = 1")) {
+            val sharedId = row.sourceId
+            if (sharedId == null && !row.deleted) adopt(readCard(row.id))
+            val key = received[sharedId]?.key
+            if (sharedId != null && !row.deleted && key != null) {
+                val base = decodeVersion(row.syncVersion)
+                val known = journal.history(sharedId).firstOrNull { it.version == base && it.payload != null }
+                if (known != null) {
+                    val before = VCardCodec.decode(known.payload.orEmpty())
+                    val card = SharedContact.project(readCard(row.id, row.photoPrint, before).card, notes = before.notes.isNotEmpty())
+                    val version = if (ContactPayload.same(card, before)) base
+                        else journal.signing(key) { engine.upsertFromBase(sharedId, VCardCodec.encode(card), base) }.version
+                    markSynced(row, sharedId, version, MARK + photoPrint(row.id))
+                    continue
+                }
+            }
+            context.contentResolver.delete(syncAdapterUri(ContactsContract.RawContacts.CONTENT_URI), "${ContactsContract.RawContacts._ID} = ?", arrayOf(row.id.toString()))
+        }
+    }
+
+    fun showReceived(received: Map<String, Received>) {
+        val rows = readRows(target, "${ContactsContract.RawContacts.SOURCE_ID} IS NOT NULL").groupBy { it.sourceId }
+        for ((sharedId, item) in received) {
+            val existing = rows[sharedId]?.first()
+            if (existing?.dirty == true) continue
+            if (existing == null || decodeVersion(existing.syncVersion) != item.operation.version) {
+                val card = VCardCodec.decode(item.operation.payload.orEmpty()).copy(categories = listOf("Partagé par ${item.from}"))
+                replaceRawContact(target, existing, sharedId, card, item.operation.version, { null })
+            }
+        }
+        for (row in rows.values.flatten()) if (row.sourceId !in received && !row.dirty) context.contentResolver.delete(
+            syncAdapterUri(ContactsContract.RawContacts.CONTENT_URI),
+            "${ContactsContract.RawContacts._ID} = ? AND ${ContactsContract.RawContacts.VERSION} = ?", arrayOf(row.id.toString(), row.localVersion.toString())
+        )
+        // Indication pour l'appli Contacts, que certaines ignorent : la synchro annule de toute façon ce qui n'est pas permis.
+        for ((editable, group) in received.entries.groupBy { it.value.key != null }) group.chunked(200).forEach { some ->
+            runCatching {
+                context.contentResolver.update(syncAdapterUri(ContactsContract.RawContacts.CONTENT_URI),
+                    ContentValues().apply { put(ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY, if (editable) 0 else 1) },
+                    "${ContactsContract.RawContacts.ACCOUNT_NAME} = ? AND ${ContactsContract.RawContacts.ACCOUNT_TYPE} = ? AND " +
+                        "${ContactsContract.RawContacts.RAW_CONTACT_IS_READ_ONLY} != ${if (editable) 0 else 1} AND " +
+                        "${ContactsContract.RawContacts.SOURCE_ID} IN (${some.joinToString(",") { "?" }})",
+                    arrayOf(target.name, target.type) + some.map { it.key })
+            }
+        }
+        ensureUngroupedContactsVisible(target)
     }
 
     /**
@@ -845,8 +910,8 @@ class PimSyncContactsSyncAdapter(private val context: Context) : AbstractThreade
 
     private fun syncAdapterUri(uri: Uri): Uri = uri.buildUpon()
         .appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true")
-        .appendQueryParameter(ContactsContract.RawContacts.ACCOUNT_NAME, PimSyncAccount.ACCOUNT_NAME)
-        .appendQueryParameter(ContactsContract.RawContacts.ACCOUNT_TYPE, PimSyncAccount.ACCOUNT_TYPE)
+        .appendQueryParameter(ContactsContract.RawContacts.ACCOUNT_NAME, target.name)
+        .appendQueryParameter(ContactsContract.RawContacts.ACCOUNT_TYPE, target.type)
         .build()
 
     private data class RawContactRow(

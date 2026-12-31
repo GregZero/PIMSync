@@ -20,6 +20,9 @@ object CalendarProtection {
     fun protect(engine: PimSyncEngine, def: CalendarDef, secret: String, saveKey: (ByteArray) -> Unit): Int {
         val all = engine.inspectAll()
         checkNoConflict(all, def.objectId)
+        check(!ShareMark.of(all.firstOrNull { it.objectId == ShareMark.id(def.objectId) }).shared) {
+            "cet agenda est partagé avec tes proches. Retire-le d’abord du partage."
+        }
         // Sinon ils resteraient chiffrés avec l'ancien mot de passe, que plus aucun téléphone ne garderait.
         check(encryptedEvents(all, def.objectId).isEmpty()) {
             "des événements sont encore chiffrés avec l’ancien mot de passe. Termine d’abord son retrait."

@@ -33,8 +33,8 @@ import java.util.UUID
 class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreadedSyncAdapter(context, true, false) {
     override fun onPerformSync(account: Account, extras: Bundle, authority: String, provider: ContentProviderClient, syncResult: SyncResult) =
         Busy.sync(authority, "Synchronisation de l’agenda…") {
-            JournalLock.write { synchronize(account, syncResult) }
-            PimSyncSchedule.noteRun(context, authority, extras)
+            JournalLock.write { synchronize(PimSyncAccount.account(), syncResult) }
+            if (account == PimSyncAccount.account()) PimSyncSchedule.noteRun(context, authority, extras)
         }
 
     private fun synchronize(account: Account, syncResult: SyncResult) {
@@ -59,6 +59,7 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
             val calendars = applyCalendars(account, defs)
             upload(calendars, defs, engine)
             download(calendars, engine, deviceId)
+            if (CommonFolder.syncCalendars(context, engine)) download(calendars, engine, deviceId)
             BirthdayCalendar.refresh(context)
 
             val all = engine.inspectAll()
@@ -260,6 +261,9 @@ object PimSyncObjects {
     private const val NEXT_CONTACT_PREFIX = "pimsync-contact-"
 
     fun isContact(objectId: String) = objectId.startsWith(CONTACT_PREFIX) || objectId.startsWith(NEXT_CONTACT_PREFIX)
+
+    /** Identifiant sans préfixe. */
+    fun contactPart(objectId: String) = objectId.removePrefix(CONTACT_PREFIX).removePrefix(NEXT_CONTACT_PREFIX)
 
     fun isSynced(objectId: String) = isContact(objectId) || objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)
 

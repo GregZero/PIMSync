@@ -39,6 +39,13 @@ object CalendarDefs {
         if (def.isPrivate) { put("salt", def.salt); put("check", def.check) }
     }.toString()
 
+    /** Définition actuelle de l'agenda, la même sur tous les appareils ; null s'il est supprimé ou inconnu. */
+    fun current(objectId: String, inspection: fr.pimsync.engine.ObjectInspection?): CalendarDef? {
+        val payload = inspection?.let(CalendarProtection::payloads).orEmpty().firstOrNull()
+        val known = payload?.let { runCatching { decode(objectId, it) }.getOrNull() }
+        return known ?: if (objectId == DEFAULT_ID && inspection?.state !is fr.pimsync.engine.ObjectState.Deleted) default() else null
+    }
+
     fun decode(objectId: String, payload: String): CalendarDef {
         val json = org.json.JSONObject(payload)
         return CalendarDef(objectId, json.optString("name").ifBlank { "Agenda" }, json.optInt("color", DEFAULT_COLOR),
@@ -61,9 +68,9 @@ object CalendarCrypto {
 
     fun newSalt(): String = b64e.encodeToString(ByteArray(16).also(SecureRandom()::nextBytes))
 
-    fun deriveKey(password: String, salt: String): ByteArray =
+    fun deriveKey(password: String, salt: String, iterations: Int = ITERATIONS): ByteArray =
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-            .generateSecret(PBEKeySpec(password.toCharArray(), b64d.decode(salt), ITERATIONS, 256)).encoded
+            .generateSecret(PBEKeySpec(password.toCharArray(), b64d.decode(salt), iterations, 256)).encoded
 
     /** Témoin à mettre dans la définition de l'agenda : seul le bon mot de passe le déchiffre. */
     fun checkValue(key: ByteArray): String = encrypt(key, CHECK_TEXT)

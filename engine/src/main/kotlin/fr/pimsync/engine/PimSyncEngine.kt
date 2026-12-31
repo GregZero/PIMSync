@@ -16,7 +16,13 @@ data class ObjectInspection(
     val ignoredRecords: List<String>,
     /** Every known operation of this object, including the replaced ones. */
     val history: List<Operation> = emptyList()
-)
+) {
+    /** The operation a device had at [version], including when several devices wrote the same thing (see [PimSyncEngine]). */
+    fun at(version: VersionVector): Operation? = history.firstOrNull { it.version == version }
+        ?: Ancestry.heads(history.filter { version.strictlyDominates(it.version) })
+            .takeIf { heads -> heads.size > 1 && heads.distinctBy { it.kind to it.payload }.size == 1 && VersionVector.joinAll(heads.map { it.version }) == version }
+            ?.first()
+}
 
 /** Reconstructs current state from immutable per-device events. No shared state file is written. */
 class PimSyncEngine(
@@ -108,9 +114,11 @@ class PimSyncEngine(
 
     private fun resolve(history: List<Operation>): ObjectState {
         if (history.isEmpty()) return ObjectState.Missing
-        val heads = history.filter { candidate ->
-            history.none { other -> other.operationId != candidate.operationId && other.version.strictlyDominates(candidate.version) }
-        }.sortedWith(compareBy<Operation>({ it.deviceId }, { it.operationId }))
+        // Several devices that wrote exactly the same thing do not disagree: one head stands for all of them, with their
+        // joined version. It only depends on the journal, so every device gets the same result without writing anything.
+        val heads = Ancestry.heads(history).groupBy { it.kind to it.payload }.values.map { same ->
+            if (same.size == 1) same.single() else same.first().copy(version = VersionVector.joinAll(same.map { it.version }))
+        }
         return when {
             heads.size > 1 -> ObjectState.Conflict(heads)
             heads.single().kind == OperationKind.DELETE -> ObjectState.Deleted(heads.single())

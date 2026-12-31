@@ -36,12 +36,14 @@ object BackupRestore {
         var conflicts = 0
         var locked = 0
         // Les agendas d'abord, pour que leurs événements aient où aller.
-        val candidates = backup.filter { PimSyncObjects.isSynced(it.objectId) || it.objectId.startsWith(CalendarDefs.PREFIX) }
+        val candidates = backup.filter { SharedIds.isPersonal(it.objectId) || PimSyncObjects.isSynced(it.objectId) || it.objectId.startsWith(CalendarDefs.PREFIX) }
             .sortedBy { if (it.objectId.startsWith(CalendarDefs.PREFIX)) 0 else 1 }
         for (saved in candidates) {
             val heads = heads(saved.state)
             var payload = ConflictHeads.preferredForDisplay(heads, "")?.payload ?: continue
             val state = current[saved.objectId]
+            // Partage : seulement s'il n'en reste rien. Une restauration ne repartage pas ce qui a été retiré depuis, et ne change pas les clés.
+            if (SharedIds.isPersonal(saved.objectId) && state != null && state != ObjectState.Missing) continue
             when (state) {
                 null, ObjectState.Missing -> Unit
                 is ObjectState.Conflict -> { if (includeChanged) conflicts++; continue }

@@ -1,6 +1,6 @@
 # Suivi du développement PIMSync
 
-**Dernière mise à jour : 8 décembre 2026**
+**Dernière mise à jour : 31 décembre 2026**
 
 Ce document est la référence de l’avancement. Il est mis à jour à chaque livraison, avec le [journal des versions](../CHANGELOG.md).
 
@@ -72,6 +72,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 | 7 | Fusion champ par champ dans l’écran de conflit | Codé le 30 décembre, à valider (bouton « Combiner… ») |
 | 8 | Lever la limite `pimsync-test-*` pour de vrais contacts | Codé le 30 décembre, à valider. Ce n'était qu'un préfixe interne, donné à toute fiche du compte PIMSync ; il est gardé à l'écriture pour les anciennes versions, `pimsync-contact-*` est déjà lu |
 | 8 bis | Synchroniser toutes les données d'un contact Android (sauf l'image des fiches d'appel, hors d'accès) et ne jamais supprimer un original mal copié | Codé le 31 décembre sur `claude/project-thread-dpt0nd`, à valider |
+| 8 ter | Partage avec les proches : dossier Commun, lecture seule, mots de passe de modification | Codé le 31 décembre sur `claude/project-thread-m9hd10`, à valider : à essayer avec un second dossier Syncthing |
 | 9 | Étendre aux événements iCalendar, puis aux tâches | Agenda codé le 11 décembre sur `claude/project-thread-8hzni1` (calendrier PIMSync, synchro du journal, onglet Agenda, import/déplacement/export .ics), pas encore publié ; tâches à faire |
 | 9 bis | Plusieurs agendas, mode par appareil, agenda privé chiffré, anniversaires (version 0.2) | Codé le 12 décembre sur `claude/project-thread-8hzni1`, à valider |
 | 9 ter | Interface : onglet Contact, écran des agendas, réglages regroupés, fréquence de synchro, mot de passe après création, icône | Codé le 30 décembre sur `claude/project-thread-s1eapr` (au-dessus de la PR 3), à valider |
@@ -83,12 +84,12 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 
 - **0.2** : agenda complet (calendrier synchronisé, plusieurs agendas, privé, anniversaires, .ics), puis validation sur deux téléphones.
 - **0.3** : fiabilité et vrais contacts (priorités 3 à 8 : adresses, photos, index SAF, verrou, fusion, fin de `pimsync-test-*`).
-- **0.3 bis** (proposé le 30 décembre 2026, ordre à valider) : dossiers **Personnel** et **Commun** avec Syncthing, voir ci-dessous.
-- **0.4** : tâches (VTODO, compatibles Tasks.org).
+- **0.4** (contenu choisi par Greg le 31 décembre 2026) : dossiers **Personnel** et **Commun** avec Syncthing, voir ci-dessous ; comptes d'applications masqués et diagnostic réparé. Codé, à valider.
+- **Juste après** : tâches (VTODO, compatibles Tasks.org).
 - **0.5** : Google Drive pour Personnel et Commun, avec mot de passe de lecture facultatif. À étudier : l'appli Drive Android ne garde pas de copie locale et ne laisse pas choisir un dossier entier (API Drive dans PIMSync, ou appli de synchro type FolderSync).
 - **Ensuite** : chiffrement de tout le journal, publication depuis `main`.
 
-### Personnel et Commun (modèle décrit par Greg le 30 décembre 2026, rien n'est codé)
+### Personnel et Commun (modèle décrit par Greg le 30 décembre 2026, codé le 31, à valider)
 
 - **Personnel** : un dossier par utilisateur, pour synchroniser ses propres appareils. C'est le dossier unique actuel, gardé tel quel (même journal, mêmes identifiants).
 - **Commun** : un second partage Syncthing, distinct et hors de Personnel, choisi à part dans PIMSync, où chacun publie une copie tenue à jour des contacts et des agendas qu'il partage.
@@ -100,7 +101,14 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - **Un fichier illisible dans Commun ne doit pas bloquer la synchro de Personnel** (aujourd'hui, un fichier incomplet arrête tout le journal).
 - **Passage** : Commun démarre vide, on y publie seulement ce qu'on coche ; aucun fichier existant n'est déplacé ni supprimé. Le dossier actuel n'est partagé qu'entre les appareils de Greg (confirmé le 30 décembre 2026) : aucun proche n'a reçu son historique.
 
-À trancher : champ « Notes » non partagé par défaut (proposé).
+- **Notes** : non partagées par défaut (choix de Greg le 31 décembre 2026), un réglage permet de les partager toutes.
+
+Dans le code (0.4) :
+
+- Journal de Commun : `PIMSync-Commun/devices/c-<hasard>/operations`. Chaque opération porte une signature ECDSA P-256 et les opérations de Personnel dont elle vient (`proof.sources`). Un appareil qui ne les a pas encore reçues attend au lieu de republier une version ancienne.
+- Personnel garde l'identité (`pimsync-commun-identity`, avec la clé privée) et les cases cochées (`pimsync-share-*`) : tous les appareils d'une personne signent pareil.
+- Un proche qui a le mot de passe peut ajouter, modifier et supprimer des événements, et modifier des contacts, mais pas retirer un contact du partage.
+- Mot de passe de lecture : pas dans la 0.4, prévu avec Google Drive.
 
 ## Questions ouvertes
 

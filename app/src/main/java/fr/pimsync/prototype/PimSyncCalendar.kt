@@ -217,11 +217,12 @@ object PimSyncCalendar {
      * [objectId] et [version] nuls : création locale (import), marquée « à envoyer » pour le prochain sync.
      * Renvoie l'identifiant Android de l'événement principal.
      */
-    fun writeSeries(context: Context, calendarId: Long, masterId: Long?, series: PimEventSeries, objectId: String?, version: String?): Long {
+    fun writeSeries(context: Context, calendarId: Long, masterId: Long?, series: PimEventSeries, objectId: String?, version: String?,
+        account: Account = PimSyncAccount.account()): Long {
         val dirty = if (objectId == null) 1 else 0
         val ops = arrayListOf<ContentProviderOperation>()
-        val eventsUri = syncUri(Events.CONTENT_URI)
-        val remindersUri = syncUri(Reminders.CONTENT_URI)
+        val eventsUri = syncUri(Events.CONTENT_URI, account)
+        val remindersUri = syncUri(Reminders.CONTENT_URI, account)
         val master = series.master
         fun values(e: PimEvent, exception: Boolean): ContentValues = ContentValues().apply {
             put(Events.CALENDAR_ID, calendarId)
@@ -300,8 +301,8 @@ object PimSyncCalendar {
     }
 
     /** Supprime pour de bon un événement PIMSync et ses exceptions (appel en tant que synchroniseur). */
-    fun deleteSeries(context: Context, masterId: Long) {
-        val uri = syncUri(Events.CONTENT_URI)
+    fun deleteSeries(context: Context, masterId: Long, account: Account = PimSyncAccount.account()) {
+        val uri = syncUri(Events.CONTENT_URI, account)
         context.contentResolver.delete(uri, "${Events.ORIGINAL_ID} = ?", arrayOf(masterId.toString()))
         context.contentResolver.delete(uri, "${Events._ID} = ?", arrayOf(masterId.toString()))
     }

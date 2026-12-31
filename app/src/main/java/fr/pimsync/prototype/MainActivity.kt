@@ -76,6 +76,7 @@ class MainActivity : Activity() {
     private lateinit var journalText: TextView
     private lateinit var exportJournalText: TextView
     private lateinit var folderValue: TextView
+    private lateinit var commonValue: TextView
     private lateinit var periodValue: TextView
     private lateinit var backupJournalText: TextView
     private val backupUi by lazy { BackupUi(this, { status.text = it }, ::refreshHome) }
@@ -280,7 +281,8 @@ class MainActivity : Activity() {
         addView(conflictBanner, UiKit.matchWidth(dp(14)))
 
         addView(sectionTitle("Contacts"))
-        addView(actionRow("Déplacer vers PIMSync", "Depuis Google, SIM ou l’appareil") { ContactImportUi(this@MainActivity).show() }, UiKit.matchWidth())
+        addView(actionRow("Partager avec mes proches", "Contacts et agendas à partager, dossier Commun") { openSharing() }, UiKit.matchWidth(0))
+        addView(actionRow("Déplacer vers PIMSync", "Depuis Google, SIM ou l’appareil") { ContactImportUi(this@MainActivity).show() }, UiKit.matchWidth(dp(10)))
         addView(actionRow("Nouveau contact PIMSync", "Ouvre Contacts, compte déjà choisi") { openPimSyncContactEditor() }, UiKit.matchWidth(dp(10)))
         addView(actionRow("Importer un fichier .vcf", "Sauvegarde ou export d’un autre appareil") { pickVcfToImport() }, UiKit.matchWidth(dp(10)))
         addView(actionRow("Exporter en .vcf", "Tous tes contacts dans un seul fichier") { exportNow() }, UiKit.matchWidth(dp(10)))
@@ -354,6 +356,7 @@ class MainActivity : Activity() {
         addView(agendaConflictRow, UiKit.matchWidth(dp(10)))
         addView(sectionTitle("Agenda"))
         addView(actionRow("Gérer les agendas", "Couleurs, droits, mot de passe, anniversaires") { openCalendarManager() }, UiKit.matchWidth())
+        addView(actionRow("Partager avec mes proches", "Contacts et agendas à partager, dossier Commun") { openSharing() }, UiKit.matchWidth(dp(10)))
         addView(actionRow("Déplacer vers PIMSync", "Depuis Google, Samsung ou l’appareil") { CalendarImport.showMove(this@MainActivity) }, UiKit.matchWidth(dp(10)))
         addView(actionRow("Nouvel événement", "Ouvre l’agenda : choisis le calendrier PIMSync") { openNewEvent() }, UiKit.matchWidth(dp(10)))
         addView(actionRow("Importer un fichier .ics", "Invitation, sauvegarde ou export") { pickIcsToImport() }, UiKit.matchWidth(dp(10)))
@@ -392,7 +395,9 @@ class MainActivity : Activity() {
         configSummary = text("", 14f, UiKit.MUTED).apply { setPadding(dp(4), 0, dp(4), dp(8)) }
         addView(configSummary)
         folderValue = text("", 13f, UiKit.MUTED)
-        addView(actionRow("Dossier partagé (Syncthing)", "", folderValue) { chooseFolder() }, UiKit.matchWidth())
+        addView(actionRow("Dossier Personnel (tes appareils)", "", folderValue) { chooseFolder() }, UiKit.matchWidth())
+        commonValue = text("", 13f, UiKit.MUTED)
+        addView(actionRow("Dossier Commun (tes proches)", "", commonValue) { openSharing() }, UiKit.matchWidth(dp(8)))
         periodValue = text("", 13f, UiKit.MUTED)
         addView(actionRow("Fréquence de synchronisation", "", periodValue) { chooseSyncPeriod() }, UiKit.matchWidth(dp(8)))
         addView(actionRow("Autoriser en arrière-plan", "Empêche Android de mettre PIMSync en veille") { requestNoBatteryRestriction() }, UiKit.matchWidth(dp(8)))
@@ -430,6 +435,11 @@ class MainActivity : Activity() {
         addView(secondaryButton("Vérifier si Android autorise l’écriture dans PIMSync") { diagnoseWritableAccount() }, UiKit.matchWidth())
         addView(secondaryButton("Voir comment Android range un contact") { inspectContact() }, UiKit.matchWidth(dp(8)))
         addView(secondaryButton("Créer un contact fictif dans le journal partagé") { createPimSyncTestContact() }, UiKit.matchWidth(dp(8)))
+    }
+
+    private fun openSharing() {
+        if (!isConfigured()) { status.text = ContactImport.notReadyMessage; return }
+        startActivity(Intent(this, SharedActivity::class.java))
     }
 
     private fun openCalendarManager() {
@@ -1150,6 +1160,10 @@ class MainActivity : Activity() {
         if (requestCode != REQUEST_TREE) return
         val uri = data?.data ?: return
         val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        if (CommonFolder.tree(this)?.let { CommonFolder.overlaps(it, uri) } == true) {
+            status.text = "Ce dossier touche à ton dossier Commun, partagé avec tes proches. Choisis un dossier à part pour Personnel."
+            return
+        }
         try {
             contentResolver.takePersistableUriPermission(uri, flags)
             selectedTree = uri
@@ -1337,8 +1351,9 @@ class MainActivity : Activity() {
         refreshAgenda(calendarConflicts)
 
         configSummary.text = if (!configured)
-            "À faire une seule fois : choisis le dossier partagé, puis active les contacts et l’agenda plus bas."
+            "À faire une seule fois : choisis le dossier Personnel, puis active les contacts et l’agenda plus bas."
         else "Ces réglages valent pour les contacts et les agendas de ce téléphone."
+        commonValue.text = CommonFolder.tree(this)?.let(UiKit::folderName) ?: "Facultatif, à choisir"
         folderValue.text = selectedTree?.let(UiKit::folderName) ?: "À choisir"
         val period = PimSyncSchedule.periodMinutes(this)
         periodValue.text = PimSyncSchedule.CHOICES.firstOrNull { it.second == period }?.first ?: "Toutes les $period minutes"

@@ -1,6 +1,6 @@
 # PIMSync — prototype SAF et moteur d’opérations
 
-Cette application utilise le dossier local sélectionné avec SAF. Elle ne communique pas avec Syncthing-Fork et ne démarre aucun service Syncthing : c’est Syncthing-Fork qui réplique le dossier entre les téléphones. Elle synchronise les contacts du compte Android **PIMSync** avec un journal d’opérations immuables, puis détecte, affiche et permet de résoudre les conflits. Les contacts des autres comptes (Google, SIM, appareil) ne sont jamais lus ni modifiés.
+Cette application utilise le dossier local Personnel sélectionné avec SAF. Elle ne communique pas avec Syncthing-Fork et ne démarre aucun service Syncthing : c’est Syncthing-Fork qui réplique le dossier entre les téléphones. Elle synchronise les contacts du compte Android **PIMSync** avec un journal d’opérations immuables, puis détecte, affiche et permet de résoudre les conflits. Les contacts des autres comptes (Google, SIM, appareil) ne sont jamais lus ni modifiés. Un second dossier facultatif, Commun, sert à partager des contacts et des agendas choisis avec ses proches (voir `docs/suivi-developpement.md`).
 
 L’avancement détaillé, les essais réalisés et la feuille de route sont dans [docs/suivi-developpement.md](docs/suivi-developpement.md). Le [journal des versions](CHANGELOG.md) liste les livraisons.
 

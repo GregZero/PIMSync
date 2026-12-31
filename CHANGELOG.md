@@ -4,7 +4,19 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Comptes d'applications, fiche d'appel et diagnostic de contact (31 décembre 2026, non publié, prévu pour la première APK 0.4, à valider)
+## Version 0.4 : dossiers Personnel et Commun (31 décembre 2026, première APK 0.4, à valider)
+
+- **Deux dossiers** : le dossier actuel devient « Personnel », sans rien déplacer. « Commun » est un second dossier Syncthing, facultatif, choisi dans « Partager avec mes proches ». PIMSync refuse un dossier Commun placé dans Personnel, et l'inverse.
+- **Partager** : on coche des contacts et des agendas. Une copie part dans Commun et reste à jour. Décocher la retire chez les proches à leur prochaine synchro ; l'historique du dossier et les copies déjà faites restent.
+- **Lecture seule par défaut** : un changement fait sans autorisation est annulé à la synchro suivante. Un mot de passe de modification (8 caractères au moins) peut être donné : un par agenda, un par personne pour tous ses contacts. Les changements d'un proche reviennent dans Personnel ; deux changements croisés donnent un conflit à régler, rien n'est perdu.
+- **Reçu** : fiches et agendas des proches vont dans un compte Android à part, « PIMSync Commun ». Une fiche que l'on a déjà (même mobile ou même e-mail) n'est pas affichée en double.
+- **Non partagés** : notes (sauf réglage), libellés, favoris, numéro par défaut, données d'autres applications. Un agenda privé ne peut pas être partagé sans retirer son mot de passe.
+- **Commun illisible ou incomplet** : la synchro de Personnel continue.
+- **Limites** : le mot de passe n'empêche pas de lire, ni d'effacer des fichiers dans un dossier Syncthing. Une sauvegarde sans mot de passe contient la clé qui signe les partages : la garder dans un endroit sûr.
+- Deux versions identiques d'un même élément ne comptent plus comme un conflit. Une restauration ne repartage jamais ce qui a été décoché depuis.
+- 13 tests ajoutés. Parcours complet essayé avec trois faux téléphones et deux personnes ; rien n'a encore été essayé sur de vrais téléphones.
+
+## Comptes d'applications, fiche d'appel et diagnostic de contact (31 décembre 2026, première APK 0.4, à valider)
 
 - **Déplacer vers PIMSync** : les comptes d'applications (WhatsApp, Signal, Telegram…) sont masqués, car ils ne contiennent que les raccourcis de ces applications. Une case permet de les afficher, avec le nom de l'application au lieu d'un numéro (demande de Greg).
 - **Fiche d'appel non synchronisable** : le contact ne contient qu'un numéro interne, l'image est rangée dans l'appli Téléphone de Google, hors d'accès des autres applis. « Déplacer » garde donc l'original et le signale. Ce qui est écrit plus bas sur la synchro des fiches d'appel ne vaut que si Google met un jour l'image dans le contact.
