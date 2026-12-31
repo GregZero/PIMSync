@@ -1442,7 +1442,8 @@ class MainActivity : Activity() {
         private const val REQUEST_CALENDAR = 51
         private const val REQUEST_IMPORT_ICS = 52
         private const val REQUEST_EXPORT_ICS = 53
-        private const val REQUEST_INSPECT_CONTACT = 54
+        // 50 et 54 sont pris par BackupUi, qui reçoit les réponses en premier.
+        private const val REQUEST_INSPECT_CONTACT = 55
         const val ACTION_SYNC_SHORTCUT = "fr.pimsync.prototype.action.SYNC"
         private const val GUIDE_CONTACTS_STEP = 9
         private const val GUIDE_CONTACT_PREVIEW_STEP = 10

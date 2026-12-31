@@ -4,7 +4,14 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Toutes les données d'un contact (31 décembre 2026, non publié, à valider)
+## Fiche d'appel et diagnostic de contact (31 décembre 2026, non publié, à valider)
+
+- **Fiche d'appel non synchronisable** : le contact ne contient qu'un numéro interne, l'image est rangée dans l'appli Téléphone de Google, hors d'accès des autres applis. « Déplacer » garde donc l'original et le signale. Ce qui est écrit plus bas sur la synchro des fiches d'appel ne vaut que si Google met un jour l'image dans le contact.
+- L'appli Google n'enregistre une fiche d'appel que sur un contact Google : ni sur un contact PIMSync, ni sur un contact local (essais de Greg).
+- « Voir comment Android range un contact » affichait « Restauration impossible » : le contact choisi était pris pour une sauvegarde à restaurer. Aucune donnée n'a été modifiée, la lecture échouait avant toute écriture.
+- Le diagnostic indique aussi si la fiche PIMSync attend d'être envoyée.
+
+## Toutes les données d'un contact (31 décembre 2026, APK 0.3.60, à valider)
 
 Retour de Greg sur l'APK 0.3.58 : « Déplacer vers PIMSync » fonctionne, mais la fiche d'appel du contact a été perdue, et une fiche d'appel ajoutée ensuite n'arrivait pas sur l'autre téléphone. Inventaire complet : `docs/donnees-contact.md`.
 
