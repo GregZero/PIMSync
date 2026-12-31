@@ -165,4 +165,13 @@ class BackupTest {
         assertEquals(2, ICalendarCodec.decode(ICalendarCodec.encodeCalendar(all, 0L)).size)
         assertEquals(all[0], BackupSources.withUid(series("Dentiste")))
     }
+
+    @Test
+    fun `the images of the contacts are in the archive`() {
+        val image = byteArrayOf(1, 2, 3)
+        val reference = ContactBlob.reference(image)
+        val read = BackupArchive.read(zip(BackupContent("tel-a", 1L, emptyList(), emptyMap(), images = mapOf(reference to image)), "motdepasse").inputStream(), "motdepasse".toCharArray())
+        assertEquals(listOf(reference), read.images.keys.toList())
+        assertEquals(image.toList(), read.images.getValue(reference).toList())
+    }
 }

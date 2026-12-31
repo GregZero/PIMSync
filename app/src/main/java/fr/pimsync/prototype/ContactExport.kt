@@ -8,7 +8,8 @@ import java.io.OutputStream
 /**
  * Export des contacts en un seul fichier .vcf (vCard 3.0) : compte PIMSync seul, ou tous les comptes
  * (Google, SIM, téléphone…) au choix de l'utilisateur, en lecture seule.
- * Les photos ne sont pas exportées : le codec ne les gère pas encore.
+ * [exportAll] sans `images` laisse de côté celles des fiches d'appel, que seul PIMSync sait relire.
+ * Les photos sont comprises, réduites à la taille gardée par PIMSync ([ContactPhoto]).
  * Sert à l'export manuel ; la sauvegarde ([Backup]) range chaque compte à part.
  */
 object ContactExport {
@@ -48,7 +49,7 @@ object ContactExport {
     }
 
     /** Écrit les fiches dans [out] (tous les comptes ou PIMSync seul selon le réglage). Bloquant. Renvoie leur nombre. */
-    fun exportAll(context: Context, out: OutputStream, all: Boolean = allAccounts(context)): Int {
+    fun exportAll(context: Context, out: OutputStream, all: Boolean = allAccounts(context), images: Boolean = true): Int {
         val account = PimSyncAccount.account()
         val adapter = PimSyncContactsSyncAdapter(context.applicationContext)
         val rows = mutableListOf<RawRow>()
@@ -62,7 +63,9 @@ object ContactExport {
             null
         )?.use { cursor -> while (cursor.moveToNext()) rows += RawRow(cursor.getLong(0), cursor.getLong(1), cursor.getString(2)) }
         val ids = onePerContact(rows)
-        val cards = ids.map { VCardCodec.encode(adapter.readCardForImport(it)) }
+        val cards = ids.map { VCardCodec.encode(adapter.readCardForImport(it).let { card ->
+            if (images) card else card.copy(extras = card.extras.filter { row -> row.blob.isEmpty() })
+        }) }
         out.bufferedWriter(Charsets.UTF_8).use { it.write(join(cards)) }
         return cards.size
     }

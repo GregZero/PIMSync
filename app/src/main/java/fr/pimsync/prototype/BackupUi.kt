@@ -239,7 +239,7 @@ class BackupUi(private val activity: Activity, private val say: (String) -> Unit
     private fun confirm(content: BackupContent) {
         val saved = BackupArchive.engineOf(content).inspectAll().filter { it.state !is fr.pimsync.engine.ObjectState.Deleted }
         fun count(prefix: String) = saved.count { it.objectId.startsWith(prefix) }
-        val contacts = count(PimSyncContactsSyncAdapter.TEST_CONTACT_PREFIX)
+        val contacts = saved.count { PimSyncObjects.isContact(it.objectId) }
         val events = count(PimSyncCalendar.EVENT_PREFIX)
         val calendars = count(CalendarDefs.PREFIX)
         fun others(kind: BackupOther.Kind, unit: String) = content.others.mapIndexedNotNull { i, other ->

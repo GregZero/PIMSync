@@ -95,8 +95,8 @@ class VCardCodecTest {
     }
 
     @Test
-    fun `a card without a name gets a placeholder`() {
-        assertEquals("Contact sans nom", roundTrip(PimContactCard("", emptyList(), emptyList())).displayName)
+    fun `a card without a name stays without a name`() {
+        assertEquals("", roundTrip(PimContactCard("", emptyList(), emptyList())).displayName)
     }
 
     @Test

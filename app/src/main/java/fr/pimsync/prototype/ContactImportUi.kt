@@ -81,15 +81,23 @@ class ContactImportUi(private val context: Context) {
         var copied = 0
         var removed = 0
         val failures = mutableListOf<String>()
+        val keptOriginals = mutableListOf<String>()
         for (contact in selected) {
-            try {
-                adapter.insertLocalContact(adapter.readCardForImport(contact.rawContactId))
+            val missing = try {
+                val source = adapter.readForMove(contact.rawContactId)
+                val copyId = adapter.insertLocalContact(source.card, source.phoneOnly)
                 copied++
+                // Relue dans Contacts : seule la copie réellement enregistrée compte.
+                (source.leftBehind.values + ContactPayload.lost(source.card, adapter.readCardForImport(copyId))).distinct()
             } catch (error: Exception) {
                 failures += "${contact.name} : ${error.message ?: error.javaClass.simpleName}"
                 continue
             }
-            // On ne supprime l'original qu'une fois la copie enregistrée.
+            if (missing.isNotEmpty()) {
+                keptOriginals += "${contact.name} : ${missing.joinToString(", ")}"
+                continue
+            }
+            // On ne supprime l'original qu'une fois la copie enregistrée et complète.
             if (move) {
                 try {
                     val uri = ContentUris.withAppendedId(ContactsContract.RawContacts.CONTENT_URI, contact.rawContactId)
@@ -105,6 +113,11 @@ class ContactImportUi(private val context: Context) {
             append("$copied contact(s) copié(s) dans PIMSync.")
             if (move) append(" $removed original(aux) supprimé(s).")
             if (copied > 0) append(" Synchronisation lancée : ils partiront vers les autres téléphones.")
+            if (keptOriginals.isNotEmpty()) {
+                append("\n\nCopie incomplète" + (if (move) ", original gardé" else "") + " (ce que PIMSync n’a pas pu reprendre) :\n")
+                append(keptOriginals.take(10).joinToString("\n"))
+                if (keptOriginals.size > 10) append("\n… et ${keptOriginals.size - 10} autre(s).")
+            }
             if (failures.isNotEmpty()) append("\n\nProblèmes :\n" + failures.take(10).joinToString("\n"))
         }
     }

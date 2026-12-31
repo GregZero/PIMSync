@@ -42,6 +42,7 @@ import fr.pimsync.prototype.UiKit.secondaryButton
 import fr.pimsync.prototype.UiKit.sectionTitle
 import fr.pimsync.prototype.UiKit.switchRow
 import fr.pimsync.prototype.UiKit.text
+import fr.pimsync.engine.JournalLock
 import fr.pimsync.engine.ObjectInspection
 import fr.pimsync.engine.ObjectState
 import fr.pimsync.engine.PimSyncEngine
@@ -414,7 +415,7 @@ class MainActivity : Activity() {
             ContactExport.allAccounts(this@MainActivity)) { on ->
             preferences.edit().putBoolean(ContactExport.PREFERENCE_ALL_ACCOUNTS, on).apply()
         }, UiKit.matchWidth(dp(8)))
-        addView(actionRow("Exporter les contacts maintenant", "Un fichier .vcf, sans les photos") { exportNow() }, UiKit.matchWidth(dp(8)))
+        addView(actionRow("Exporter les contacts maintenant", "Un fichier .vcf, photos comprises") { exportNow() }, UiKit.matchWidth(dp(8)))
 
         addView(sectionTitle("Agenda"))
         addView(actionRow("Activer l’agenda PIMSync", "Crée l’agenda sur ce téléphone et synchronise") { enableCalendar() }, UiKit.matchWidth())
@@ -427,6 +428,7 @@ class MainActivity : Activity() {
 
         addView(sectionTitle("Diagnostic et outils de test"))
         addView(secondaryButton("Vérifier si Android autorise l’écriture dans PIMSync") { diagnoseWritableAccount() }, UiKit.matchWidth())
+        addView(secondaryButton("Voir comment Android range un contact") { inspectContact() }, UiKit.matchWidth(dp(8)))
         addView(secondaryButton("Créer un contact fictif dans le journal partagé") { createPimSyncTestContact() }, UiKit.matchWidth(dp(8)))
     }
 
@@ -643,7 +645,7 @@ class MainActivity : Activity() {
         status.text = "Préparation du compte-rendu…"
         Busy.thread("pimsync-test-report", "Préparation du compte-rendu…") {
             val report = try {
-                val inspection = PimSyncEngine(SafOperationStore(contentResolver, root, id), id).inspect(objectId)
+                val inspection = PimSyncEngine(SafOperationStore(this, root, id), id).inspect(objectId)
                 buildString {
                     appendLine("PIMSync — compte-rendu de test")
                     appendLine("Application : ${BuildConfig.VERSION_NAME}")
@@ -733,8 +735,8 @@ class MainActivity : Activity() {
     private fun enablePimSyncAccount() {
         if (selectedRoot() == null) return
         AlertDialog.Builder(this)
-            .setTitle("Activer les contacts de test PIMSync ?")
-            .setMessage("Android demande l’autorisation de lire et modifier Contacts pour fournir le compte PIMSync. Le synchroniseur ne traite que les fiches enregistrées dans le compte PIMSync et les fiches fictives du journal PIMSync ; les comptes Google, SIM et appareil ne sont pas parcourus ni modifiés.")
+            .setTitle("Activer les contacts PIMSync ?")
+            .setMessage("Android demande l’autorisation de lire et modifier Contacts pour fournir le compte PIMSync. Toutes les fiches du compte PIMSync sont partagées avec les autres téléphones du dossier. Les comptes Google, SIM et appareil ne sont ni parcourus ni modifiés, sauf si tu copies ou déplaces toi-même des contacts vers PIMSync.")
             .setNegativeButton("Annuler", null)
             .setPositiveButton("Continuer") { _, _ ->
                 val permissions = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
@@ -858,6 +860,31 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun inspectContact() {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            status.text = "Autorise d’abord l’accès aux contacts."
+            return
+        }
+        try {
+            startActivityForResult(Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI), REQUEST_INSPECT_CONTACT)
+        } catch (_: android.content.ActivityNotFoundException) {
+            status.text = "Aucune application Contacts ne permet de choisir un contact."
+        }
+    }
+
+    private fun showContactContent(uri: Uri) = Busy.thread("pimsync-inspect", "Lecture du contact…") {
+        val text = runCatching { ContactInspector.describe(this, uri) }.getOrElse { "Lecture impossible : ${it.message ?: it.javaClass.simpleName}" }
+        runOnUiThread {
+            if (isFinishing) return@runOnUiThread
+            AlertDialog.Builder(this).setTitle("Contenu du contact").setMessage("Aucune valeur n’est affichée, seulement leur nature.\n\n$text")
+                .setPositiveButton("Fermer", null)
+                .setNeutralButton("Copier") { _, _ ->
+                    getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Contenu du contact", text))
+                }.show()
+        }
+    }
+
     private fun diagnoseWritableAccount() {
         try {
             val account = PimSyncAccount.account()
@@ -914,7 +941,7 @@ class MainActivity : Activity() {
         val id = saveDeviceId() ?: return
         val root = selectedRoot() ?: return
         val token = UUID.randomUUID().toString().take(8)
-        val objectId = "${PimSyncContactsSyncAdapter.TEST_CONTACT_PREFIX}${UUID.randomUUID()}"
+        val objectId = "${PimSyncObjects.CONTACT_PREFIX}${UUID.randomUUID()}"
         val card = PimContactCard(
             displayName = "PIMSync Test $id $token",
             phones = listOf("00000000"),
@@ -923,8 +950,8 @@ class MainActivity : Activity() {
         status.text = "Création du contact fictif dans le journal PIMSync…"
         Busy.thread("pimsync-test-contact", "Création du contact…") {
             val message = try {
-                val engine = PimSyncEngine(SafOperationStore(contentResolver, root, id), id)
-                val operation = engine.upsert(objectId, VCardCodec.encode(card))
+                val engine = PimSyncEngine(SafOperationStore(this, root, id), id)
+                val operation = JournalLock.write { engine.upsert(objectId, VCardCodec.encode(card)) }
                 if (preferences.getBoolean(PimSyncAccount.PREFERENCE_ACCOUNT_ENABLED, false)) {
                     ContentResolver.requestSync(PimSyncAccount.account(), PimSyncAccount.AUTHORITY, Bundle().apply {
                         putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
@@ -1020,7 +1047,7 @@ class MainActivity : Activity() {
         status.text = "Lecture des contacts du journal partagé…"
         Busy.thread("pimsync-shared-contacts", "Lecture du journal…") {
             val result = try {
-                val engine = PimSyncEngine(SafOperationStore(contentResolver, root, id), id)
+                val engine = PimSyncEngine(SafOperationStore(this, root, id), id)
                 val entries = engine.inspectAll()
                     .filter { it.objectId.startsWith("contact-") }
                     .mapNotNull { inspection ->
@@ -1114,6 +1141,7 @@ class MainActivity : Activity() {
         if (backupUi.onActivityResult(requestCode, resultCode == RESULT_OK, data?.data)) return
         if (resultCode != RESULT_OK) return
         when (requestCode) {
+            REQUEST_INSPECT_CONTACT -> { data?.data?.let(::showContactContent); return }
             REQUEST_IMPORT_VCF -> { data?.data?.let { ContactImport.forwardVcf(this, it) }; return }
             REQUEST_EXPORT_FILE -> { data?.data?.let(::exportToFile); return }
             REQUEST_IMPORT_ICS -> { data?.data?.let { CalendarImport.forwardIcs(this, it) }; return }
@@ -1220,8 +1248,8 @@ class MainActivity : Activity() {
         status.text = "Lecture du journal PIMSync…"
         Busy.thread("pimsync-demo-engine", "Lecture du journal…") {
             val message = try {
-                val store = SafOperationStore(contentResolver, root, id)
-                action(PimSyncEngine(store, id))
+                val store = SafOperationStore(this, root, id)
+                JournalLock.write { action(PimSyncEngine(store, id)) }
             } catch (e: Exception) {
                 "Échec du moteur : ${e.message ?: e.javaClass.simpleName}"
             }
@@ -1414,6 +1442,7 @@ class MainActivity : Activity() {
         private const val REQUEST_CALENDAR = 51
         private const val REQUEST_IMPORT_ICS = 52
         private const val REQUEST_EXPORT_ICS = 53
+        private const val REQUEST_INSPECT_CONTACT = 54
         const val ACTION_SYNC_SHORTCUT = "fr.pimsync.prototype.action.SYNC"
         private const val GUIDE_CONTACTS_STEP = 9
         private const val GUIDE_CONTACT_PREVIEW_STEP = 10

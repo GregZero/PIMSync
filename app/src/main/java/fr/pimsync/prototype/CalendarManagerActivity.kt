@@ -23,7 +23,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.documentfile.provider.DocumentFile
 import fr.pimsync.engine.ObjectState
+import fr.pimsync.engine.JournalLock
 import fr.pimsync.engine.PimSyncEngine
+import fr.pimsync.engine.SnapshotStore
 import fr.pimsync.prototype.UiKit.card
 import fr.pimsync.prototype.UiKit.dp
 import fr.pimsync.prototype.UiKit.primaryButton
@@ -454,7 +456,7 @@ class CalendarManagerActivity : Activity() {
 
     // --- Journal ---
 
-    private fun reload() = work("Lecture des agendas…", ::load) { items = it; render() }
+    private fun reload() = work("Lecture des agendas…", ::load, writes = false) { items = it; render() }
 
     private fun load(engine: PimSyncEngine): List<Item> {
         val defs = linkedMapOf(CalendarDefs.DEFAULT_ID to CalendarDefs.default())
@@ -473,15 +475,15 @@ class CalendarManagerActivity : Activity() {
         val root = DocumentFile.fromTreeUri(this, treeUri)?.takeIf { it.canRead() && it.canWrite() }
             ?: error("le dossier PIMSync partagé n’est pas accessible.")
         val deviceId = DeviceIdentity.current(this, preferences)
-        return PimSyncEngine(SafOperationStore(contentResolver, root, deviceId), deviceId)
+        return PimSyncEngine(SnapshotStore(SafOperationStore(this, root, deviceId)), deviceId)
     }
 
     /** Une seule opération à la fois : deux écritures simultanées de ce téléphone créeraient un conflit avec lui-même. */
-    private fun <T> work(label: String, task: (PimSyncEngine) -> T, done: (T) -> Unit) {
+    private fun <T> work(label: String, task: (PimSyncEngine) -> T, writes: Boolean = true, done: (T) -> Unit) {
         if (working) { toast("Une opération est déjà en cours, réessaie dans un instant."); return }
         working = true
         Busy.thread("pimsync-calendars", label) {
-            val outcome = runCatching { task(openEngine()) }
+            val outcome = runCatching { if (writes) JournalLock.write { task(openEngine()) } else task(openEngine()) }
             runOnUiThread {
                 working = false
                 if (isFinishing || isDestroyed) return@runOnUiThread
