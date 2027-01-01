@@ -40,7 +40,11 @@ class PimSyncContactsSyncAdapter(
         syncResult: SyncResult
     ) = Busy.sync(authority, "Synchronisation des contacts…") {
             // Une fiche modifiée dans le compte Commun lance la même synchro, qui s'occupe des deux.
-            JournalLock.write { synchronize(target, syncResult) }
+            JournalLock.write {
+                synchronize(target, syncResult)
+                // Pas pendant la synchro de l'ancien compte Commun lui-même : Android l'interromprait.
+                if (account == PimSyncAccount.account()) CommonFolder.dropLegacyAccount(context)
+            }
             if (account == target) PimSyncSchedule.noteRun(context, authority, extras)
         }
 
@@ -65,7 +69,11 @@ class PimSyncContactsSyncAdapter(
                     "Attendez la fin de Syncthing ou mettez l’application à jour, puis relancez la synchronisation."
             }
             val engine = PimSyncEngine(store, deviceId)
+            val label = readSharedLabel(account)
+            applySharedLabel(account, engine, label)
             uploadAndroidChanges(account, engine, files)
+            // Une fiche créée avec le libellé n'a son identifiant qu'une fois envoyée.
+            applySharedLabel(account, engine, label)
             downloadPimSyncContacts(account, engine, deviceId, files)
             completeOlderContacts(account, engine, files)
             ensureUngroupedContactsVisible(account)
@@ -73,7 +81,7 @@ class PimSyncContactsSyncAdapter(
             if (CommonFolder.syncContacts(context, engine, files)) downloadPimSyncContacts(account, engine, deviceId, files)
             val allInspections = engine.inspectAll()
             // Simple repère à l'écran : un refus d'Android ne fait pas échouer la synchro.
-            runCatching { showSharedLabel(account, allInspections) }.onFailure { Log.w(TAG, "Libellé des contacts partagés impossible", it) }
+            runCatching { showSharedLabel(account, allInspections, label) }.onFailure { Log.w(TAG, "Libellé des contacts partagés impossible", it) }
             val inspections = allInspections.filter { PimSyncObjects.isContact(it.objectId) }
             val journalCount = inspections.count { it.state is ObjectState.Current }
             val conflictCount = inspections.count { it.state is ObjectState.Conflict }
@@ -278,43 +286,65 @@ class PimSyncContactsSyncAdapter(
     // --- Fiches partagées par les proches, dans le compte Commun ([target]) ---
 
     /** Fiche reçue à afficher. [key] : clé de modification, si le mot de passe a été saisi sur ce téléphone. */
-    class Received(val operation: Operation, val from: String, val key: SharedKeys.Pair?)
+    class Received(val operation: Operation, val from: String, val key: SharedKeys.Pair?, val readOnly: Boolean) {
+        /** Libellé de la fiche dans l'appli Contacts : il dit si une modification sera gardée. */
+        val label get() = "Partagé par $from · " + if (key != null) "modifiable" else "lecture seule"
+    }
 
     /**
      * Envoie dans Commun les fiches reçues que l'utilisateur a modifiées, s'il en a le droit ; sinon la fiche d'origine
-     * reviendra. [adopt] : fiche que l'utilisateur a créée directement dans ce compte.
+     * reviendra. [adopt] : fiche que l'utilisateur a créée directement dans ce compte. Renvoie ce qui n'est pas gardé.
      */
-    fun uploadReceived(journal: SharedJournal, engine: PimSyncEngine, received: Map<String, Received>, adopt: (ReadContact) -> Unit) {
+    fun uploadReceived(journal: SharedJournal, engine: PimSyncEngine, received: Map<String, Received>, adopt: (ReadContact) -> Unit): List<LostEdit> {
+        val lost = mutableListOf<LostEdit>()
         for (row in readRows(target, "${ContactsContract.RawContacts.DIRTY} = 1")) {
             val sharedId = row.sourceId
             if (sharedId == null && !row.deleted) adopt(readCard(row.id))
-            val key = received[sharedId]?.key
-            if (sharedId != null && !row.deleted && key != null) {
+            val item = received[sharedId]
+            if (sharedId != null && item != null) {
+                val key = item.key
                 val base = decodeVersion(row.syncVersion)
                 val known = journal.history(sharedId).firstOrNull { it.version == base && it.payload != null }
-                if (known != null) {
-                    val before = VCardCodec.decode(known.payload.orEmpty())
-                    val card = SharedContact.project(readCard(row.id, row.photoPrint, before).card, notes = before.notes.isNotEmpty())
+                val before = VCardCodec.decode((known ?: item.operation).payload.orEmpty())
+                fun lose(reason: LostEdit.Reason) { lost += LostEdit(sharedId, before.displayName.ifBlank { "Sans nom" }, item.from, reason) }
+                // Android signale aussi une fiche dont rien de partagé n'a changé (favori, libellé, sonnerie) : rien à dire.
+                val local = if (row.deleted) null else SharedContact.project(readCard(row.id, row.photoPrint, before).card, notes = true)
+                if (local == null) lose(LostEdit.Reason.DELETED)
+                else if (key == null || known == null) {
+                    if (!ContactPayload.same(local, before)) lose(if (item.readOnly) LostEdit.Reason.READ_ONLY else if (key == null) LostEdit.Reason.PASSWORD else LostEdit.Reason.OTHER)
+                } else {
+                    val withNote = before.notes.isNotEmpty()
+                    if (!withNote && local.notes.any(String::isNotBlank)) lose(LostEdit.Reason.NOTE)
+                    val card = SharedContact.project(local, notes = withNote)
                     val version = if (ContactPayload.same(card, before)) base
                         else journal.signing(key) { engine.upsertFromBase(sharedId, VCardCodec.encode(card), base) }.version
                     markSynced(row, sharedId, version, MARK + photoPrint(row.id))
+                    // Le libellé a pu être retiré avec cette modification : [showReceived] remettra la fiche en accord.
+                    setLabel("${ContactsContract.RawContacts._ID} = ?", arrayOf(row.id.toString()), null)
                     continue
                 }
             }
             context.contentResolver.delete(syncAdapterUri(ContactsContract.RawContacts.CONTENT_URI), "${ContactsContract.RawContacts._ID} = ?", arrayOf(row.id.toString()))
         }
+        return lost
     }
+
+    private fun setLabel(selection: String, args: Array<String>, label: String?) = context.contentResolver.update(
+        syncAdapterUri(ContactsContract.RawContacts.CONTENT_URI), ContentValues().apply { put(ContactsContract.RawContacts.SYNC3, label) }, selection, args)
 
     fun showReceived(received: Map<String, Received>) {
         val rows = readRows(target, "${ContactsContract.RawContacts.SOURCE_ID} IS NOT NULL").groupBy { it.sourceId }
         for ((sharedId, item) in received) {
             val existing = rows[sharedId]?.first()
             if (existing?.dirty == true) continue
-            if (existing == null || decodeVersion(existing.syncVersion) != item.operation.version) {
-                val card = VCardCodec.decode(item.operation.payload.orEmpty()).copy(categories = listOf("Partagé par ${item.from}"))
-                replaceRawContact(target, existing, sharedId, card, item.operation.version, { null })
+            if (existing == null || decodeVersion(existing.syncVersion) != item.operation.version || existing.label != item.label) {
+                val card = VCardCodec.decode(item.operation.payload.orEmpty()).copy(categories = listOf(item.label))
+                if (replaceRawContact(target, existing, sharedId, card, item.operation.version, { null })) setLabel(
+                    "${ContactsContract.RawContacts.ACCOUNT_NAME} = ? AND ${ContactsContract.RawContacts.ACCOUNT_TYPE} = ? AND ${ContactsContract.RawContacts.SOURCE_ID} = ?",
+                    arrayOf(target.name, target.type, sharedId), item.label)
             }
         }
+        dropOldLabels(received.values.map { it.label }.toSet())
         for (row in rows.values.flatten()) if (row.sourceId !in received && !row.dirty) context.contentResolver.delete(
             syncAdapterUri(ContactsContract.RawContacts.CONTENT_URI),
             "${ContactsContract.RawContacts._ID} = ? AND ${ContactsContract.RawContacts.VERSION} = ?", arrayOf(row.id.toString(), row.localVersion.toString())
@@ -331,6 +361,16 @@ class PimSyncContactsSyncAdapter(
             }
         }
         ensureUngroupedContactsVisible(target)
+    }
+
+    /** Libellés « Partagé par… » qui ne servent plus : mot de passe saisi, nom changé, partage arrêté. */
+    private fun dropOldLabels(wanted: Set<String>) {
+        val groups = syncAdapterUri(ContactsContract.Groups.CONTENT_URI)
+        context.contentResolver.query(groups, arrayOf(ContactsContract.Groups._ID, ContactsContract.Groups.TITLE),
+            "${ContactsContract.Groups.ACCOUNT_NAME} = ? AND ${ContactsContract.Groups.ACCOUNT_TYPE} = ?", arrayOf(target.name, target.type), null
+        )?.use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1).orEmpty()) } }.orEmpty()
+            .filter { (id, title) -> title.startsWith("Partagé par ") && title !in wanted && labelRows(id).isEmpty() }
+            .forEach { (id) -> context.contentResolver.delete(groups, "${ContactsContract.Groups._ID} = ?", arrayOf(id.toString())) }
     }
 
     /**
@@ -423,6 +463,8 @@ class PimSyncContactsSyncAdapter(
                 .withValue(ContactsContract.RawContacts.SOURCE_ID, objectId)
                 .withValue(ContactsContract.RawContacts.SYNC1, encodeVersion(version))
                 .withValue(ContactsContract.RawContacts.SYNC2, if (level >= 2) "2:" else null)
+                // Le libellé part avec les lignes : sans cette remise à zéro, on croirait que l'utilisateur l'a retiré.
+                .withValue(ContactsContract.RawContacts.SYNC3, null)
                 .withValue(ContactsContract.RawContacts.DIRTY, 0)
                 .withValues(ContentValues().apply { putOptions(card) })
                 .build()
@@ -769,37 +811,65 @@ class PimSyncContactsSyncAdapter(
     }
 
     /**
-     * Range les contacts partagés sous le libellé [SHARED_LABEL] de l'appli Contacts. Ce libellé reste sur ce téléphone :
-     * [readGroups] l'ignore, donc il ne va ni dans le journal, ni chez les proches, ni dans un export.
+     * Libellé [SHARED_LABEL] au début de la synchro. SYNC3 d'une fiche garde le groupe où PIMSync l'a rangée, écrit en même
+     * temps que le libellé : la différence entre les deux est donc un geste de l'utilisateur.
      */
-    private fun showSharedLabel(account: Account, all: List<ObjectInspection>) {
+    private class SharedLabel(val group: Long?, val labelled: Set<Long>, val added: Set<Long>, val removed: Set<Long>)
+
+    private fun labelRows(groupId: Long): List<Pair<Long, Long>> = checkNotNull(context.contentResolver.query(
+        syncAdapterUri(ContactsContract.Data.CONTENT_URI), arrayOf(ContactsContract.Data._ID, ContactsContract.Data.RAW_CONTACT_ID),
+        "${ContactsContract.Data.MIMETYPE} = ? AND ${ContactsContract.Data.DATA1} = ?",
+        arrayOf(ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE, groupId.toString()), null
+    )) { "Contacts ne répond pas." }.use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getLong(1)) } }
+
+    private fun sharedGroups(account: Account): List<Triple<Long, Boolean, String?>> = checkNotNull(context.contentResolver.query(
+        syncAdapterUri(ContactsContract.Groups.CONTENT_URI), arrayOf(ContactsContract.Groups._ID, ContactsContract.Groups.DELETED, ContactsContract.Groups.SYNC2),
+        "${ContactsContract.Groups.ACCOUNT_NAME} = ? AND ${ContactsContract.Groups.ACCOUNT_TYPE} = ? AND ${ContactsContract.Groups.SYNC1} = ?",
+        arrayOf(account.name, account.type, SHARED_GROUP), ContactsContract.Groups._ID
+    )) { "Contacts ne répond pas." }.use { c -> buildList { while (c.moveToNext()) add(Triple(c.getLong(0), c.getInt(1) != 0, c.getString(2))) } }
+
+    private fun readSharedLabel(account: Account): SharedLabel {
+        // Libellé entier supprimé, ou posé par la 0.4.68 qui ne notait rien : aucun geste à en déduire, il sera refait.
+        val (group, _, tracked) = sharedGroups(account).firstOrNull { !it.second } ?: return SharedLabel(null, emptySet(), emptySet(), emptySet())
+        val labelled = labelRows(group).map { it.second }.toSet()
+        if (tracked != LABEL_TRACKED) return SharedLabel(group, labelled, emptySet(), emptySet())
+        val rows = readRows(account, "${ContactsContract.RawContacts.DELETED} = 0")
+        return SharedLabel(group, labelled,
+            added = rows.filter { it.id in labelled && it.label != group.toString() }.map { it.id }.toSet(),
+            // Retirer un libellé rend la fiche « sale » : sans cela, il manque pour une autre raison et le partage continue.
+            removed = rows.filter { it.id !in labelled && it.label == group.toString() && it.dirty }.map { it.id }.toSet())
+    }
+
+    /** Ajouter le libellé partage en lecture seule, l'enlever arrête le partage. Un contact déjà partagé garde son réglage. */
+    private fun applySharedLabel(account: Account, engine: PimSyncEngine, label: SharedLabel) {
+        if (label.added.isEmpty() && label.removed.isEmpty() || SharedIdentity.read(engine) == null) return
+        for (row in readRows(account, "${ContactsContract.RawContacts.DELETED} = 0 AND ${ContactsContract.RawContacts.SOURCE_ID} IS NOT NULL")) {
+            val share = if (row.id in label.added) true else if (row.id in label.removed) false else continue
+            val id = row.sourceId?.takeIf(PimSyncObjects::isContact)?.let(ShareMark::id) ?: continue
+            if (ShareMark.of(engine.inspect(id)).shared == share) continue
+            engine.upsert(id, (if (share) ShareMark(true, editable = false, notes = false) else ShareMark(false)).encode())
+        }
+    }
+
+    /**
+     * Range les contacts partagés sous le libellé [SHARED_LABEL] de l'appli Contacts. Ce libellé reste sur ce téléphone :
+     * [readGroups] l'ignore, donc il ne va ni dans le journal, ni chez les proches, ni dans un export. Il existe, même vide,
+     * dès que le partage est réglé. Un geste fait pendant la synchro attend la suivante.
+     */
+    private fun showSharedLabel(account: Account, all: List<ObjectInspection>, before: SharedLabel) {
         val resolver = context.contentResolver
         val byId = all.associateBy { it.objectId }
-        val shared = all.map { it.objectId }.filter { PimSyncObjects.isContact(it) && ShareMark.of(byId[ShareMark.id(it)]).shared }.toSet()
-        val wanted = if (shared.isEmpty()) emptySet() else
-            readRows(account, "${ContactsContract.RawContacts.SOURCE_ID} IS NOT NULL").filter { !it.deleted && it.sourceId in shared }.map { it.id }.toSet()
+        val ready = (byId[SharedIds.IDENTITY]?.state ?: ObjectState.Missing).let { it is ObjectState.Current || it is ObjectState.Conflict }
         val groupsUri = syncAdapterUri(ContactsContract.Groups.CONTENT_URI)
         val dataUri = syncAdapterUri(ContactsContract.Data.CONTENT_URI)
-        fun drop(group: Long) {
-            resolver.delete(dataUri, "${ContactsContract.Data.MIMETYPE} = ? AND ${ContactsContract.Data.DATA1} = ?",
-                arrayOf(ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE, group.toString()))
-            resolver.delete(groupsUri, "${ContactsContract.Groups._ID} = ?", arrayOf(group.toString()))
-        }
         // Repéré par SYNC1, pour le retrouver si l'utilisateur l'a renommé ; supprimé par lui, il est refait à neuf.
-        var group: Long? = null
-        resolver.query(groupsUri, arrayOf(ContactsContract.Groups._ID, ContactsContract.Groups.DELETED, ContactsContract.Groups.TITLE),
-            "${ContactsContract.Groups.ACCOUNT_NAME} = ? AND ${ContactsContract.Groups.ACCOUNT_TYPE} = ? AND ${ContactsContract.Groups.SYNC1} = ?",
-            arrayOf(account.name, account.type, SHARED_GROUP), null)?.use { c ->
-            while (c.moveToNext()) {
-                val id = c.getLong(0)
-                if (c.getInt(1) != 0 || wanted.isEmpty() || group != null) { drop(id); continue }
-                group = id
-                if (c.getString(2) != SHARED_LABEL) resolver.update(groupsUri,
-                    ContentValues().apply { put(ContactsContract.Groups.TITLE, SHARED_LABEL) }, "${ContactsContract.Groups._ID} = ?", arrayOf(id.toString()))
-            }
+        val (alive, gone) = sharedGroups(account).partition { ready && !it.second }
+        for ((id) in gone + alive.drop(1)) {
+            labelRows(id).forEach { (data) -> resolver.delete(dataUri, "${ContactsContract.Data._ID} = ?", arrayOf(data.toString())) }
+            resolver.delete(groupsUri, "${ContactsContract.Groups._ID} = ?", arrayOf(id.toString()))
         }
-        if (wanted.isEmpty()) return
-        val groupId = group ?: resolver.insert(groupsUri, ContentValues().apply {
+        if (!ready) return
+        val groupId = alive.firstOrNull()?.first ?: resolver.insert(groupsUri, ContentValues().apply {
             put(ContactsContract.Groups.ACCOUNT_NAME, account.name)
             put(ContactsContract.Groups.ACCOUNT_TYPE, account.type)
             put(ContactsContract.Groups.TITLE, SHARED_LABEL)
@@ -807,20 +877,30 @@ class PimSyncContactsSyncAdapter(
             put(ContactsContract.Groups.GROUP_VISIBLE, 1)
             put(ContactsContract.Groups.SHOULD_SYNC, 1)
         })?.lastPathSegment?.toLongOrNull() ?: error("Android a refusé le libellé « $SHARED_LABEL ».")
-        val present = mutableSetOf<Long>()
-        resolver.query(dataUri, arrayOf(ContactsContract.Data._ID, ContactsContract.Data.RAW_CONTACT_ID),
-            "${ContactsContract.Data.MIMETYPE} = ? AND ${ContactsContract.Data.DATA1} = ?",
-            arrayOf(ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE, groupId.toString()), null)?.use { c ->
-            while (c.moveToNext()) {
-                val raw = c.getLong(1)
-                if (raw !in wanted || !present.add(raw)) resolver.delete(dataUri, "${ContactsContract.Data._ID} = ?", arrayOf(c.getLong(0).toString()))
-            }
+        val present = labelRows(groupId).groupBy({ it.second }, { it.first })
+        val rawUri = syncAdapterUri(ContactsContract.RawContacts.CONTENT_URI)
+        for (row in readRows(account, "${ContactsContract.RawContacts.DELETED} = 0 AND ${ContactsContract.RawContacts.SOURCE_ID} IS NOT NULL")) {
+            val shared = PimSyncObjects.isContact(row.sourceId.orEmpty()) && ShareMark.of(byId[ShareMark.id(row.sourceId.orEmpty())]).shared
+            val lines = present[row.id].orEmpty()
+            val placed = row.label == groupId.toString()
+            if (shared == lines.isNotEmpty() && shared == placed) continue
+            val during = before.group == groupId && if (lines.isEmpty()) placed && row.id in before.labelled else !placed && row.id !in before.labelled
+            if (during) continue
+            val operations = arrayListOf<ContentProviderOperation>()
+            if (!shared) lines.forEach { operations += ContentProviderOperation.newDelete(dataUri).withSelection("${ContactsContract.Data._ID} = ?", arrayOf(it.toString())).build() }
+            else if (lines.isEmpty()) operations += ContentProviderOperation.newInsert(dataUri)
+                .withValue(ContactsContract.Data.RAW_CONTACT_ID, row.id)
+                .withValue(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.Data.DATA1, groupId).build()
+            operations += ContentProviderOperation.newUpdate(rawUri).withSelection("${ContactsContract.RawContacts._ID} = ?", arrayOf(row.id.toString()))
+                .withValue(ContactsContract.RawContacts.SYNC3, if (shared) groupId.toString() else null).build()
+            resolver.applyBatch(ContactsContract.AUTHORITY, operations)
         }
-        for (raw in wanted - present) resolver.insert(dataUri, ContentValues().apply {
-            put(ContactsContract.Data.RAW_CONTACT_ID, raw)
-            put(ContactsContract.Data.MIMETYPE, ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE)
-            put(ContactsContract.Data.DATA1, groupId)
-        })
+        resolver.update(groupsUri, ContentValues().apply {
+            put(ContactsContract.Groups.TITLE, SHARED_LABEL)
+            put(ContactsContract.Groups.SYNC2, LABEL_TRACKED)
+        }, "${ContactsContract.Groups._ID} = ? AND (${ContactsContract.Groups.TITLE} != ? OR ${ContactsContract.Groups.SYNC2} IS NULL)",
+            arrayOf(groupId.toString(), SHARED_LABEL))
     }
 
     /** Groupes (libellés) de la fiche, sauf ceux qu'Android ou le compte gèrent eux-mêmes (« Mes contacts », favoris). */
@@ -840,7 +920,7 @@ class PimSyncContactsSyncAdapter(
             while (cursor.moveToNext()) {
                 if (account == PimSyncAccount.ACCOUNT_TYPE && cursor.getString(5) == SHARED_GROUP) continue
                 val managed = !cursor.getString(2).isNullOrEmpty() || cursor.getInt(3) != 0 || cursor.getInt(4) != 0
-                if (!managed || account == PimSyncAccount.ACCOUNT_TYPE) groups[cursor.getLong(0)] = cursor.getString(1).orEmpty()
+                if (!managed || PimSyncAccount.isOurs(account)) groups[cursor.getLong(0)] = cursor.getString(1).orEmpty()
             }
         }
         return groups
@@ -913,7 +993,8 @@ class PimSyncContactsSyncAdapter(
                 ContactsContract.RawContacts.DELETED,
                 ContactsContract.RawContacts.SYNC1,
                 ContactsContract.RawContacts.SYNC2,
-                ContactsContract.RawContacts.VERSION
+                ContactsContract.RawContacts.VERSION,
+                ContactsContract.RawContacts.SYNC3
             ),
             "${ContactsContract.RawContacts.ACCOUNT_NAME} = ? AND ${ContactsContract.RawContacts.ACCOUNT_TYPE} = ? AND $selection",
             arrayOf(account.name, account.type),
@@ -953,7 +1034,8 @@ class PimSyncContactsSyncAdapter(
         deleted = getInt(3) != 0,
         syncVersion = getString(4),
         mark = getString(5),
-        localVersion = getLong(6)
+        localVersion = getLong(6),
+        label = getString(7)
     )
 
     private fun decodeVersion(value: String?): VersionVector {
@@ -981,7 +1063,9 @@ class PimSyncContactsSyncAdapter(
         /** Format à jour sur ce téléphone et empreinte de la photo (« 3:… ») ; nul avant la 0.3. Voir [MARK]. */
         val mark: String?,
         /** Compteur d'Android, augmenté à chaque modification de la fiche. */
-        val localVersion: Long
+        val localVersion: Long,
+        /** SYNC3, posé par PIMSync : groupe du libellé « 👥 Partagé », ou texte du libellé pour une fiche reçue d'un proche. */
+        val label: String?
     ) {
         val level: Int get() = mark?.takeWhile(Char::isDigit)?.toIntOrNull() ?: 1
         val waiting: Boolean get() = mark?.startsWith(WAITING) == true
@@ -996,6 +1080,8 @@ class PimSyncContactsSyncAdapter(
         /** Libellé des contacts partagés, et sa marque dans Groups.SYNC1. Propres à ce téléphone. */
         private const val SHARED_LABEL = "👥 Partagé"
         private const val SHARED_GROUP = "pimsync-shared"
+        /** Groups.SYNC2 : SYNC3 des fiches est tenu à jour, les gestes de l'utilisateur se lisent. */
+        private const val LABEL_TRACKED = "1"
         /** Types lus dans un champ à eux par [readCard]. */
         private val DEDICATED_TYPES = setOf(
             ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE,

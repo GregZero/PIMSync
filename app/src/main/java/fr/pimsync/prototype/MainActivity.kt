@@ -507,7 +507,7 @@ class MainActivity : Activity() {
                 steps[2] to "tes proches le voient, et ceux qui ont le mot de passe peuvent le changer.",
                 steps[3] to "modifiable, avec la note. Pour les contacts seulement."))
             addView(text("🔒 Agenda avec mot de passe : seuls ceux à qui tu donnes ce mot de passe le voient.", 13f, UiKit.MUTED))
-            addView(text("👥 Dans les applis du téléphone : ce que tu partages avec tes proches. À côté du nom pour un agenda, libellé « 👥 Partagé » pour un contact.", 13f, UiKit.MUTED))
+            addView(text("👥 Dans les applis du téléphone : ce que tu partages avec tes proches. À côté du nom pour un agenda, libellé « 👥 Partagé » pour un contact. Ajouter ce libellé à un contact PIMSync le partage en lecture seule, l’enlever arrête le partage, à la synchro suivante.", 13f, UiKit.MUTED))
         }, UiKit.matchWidth())
         addView(secondaryButton("Vérifier si Android autorise l’écriture dans PIMSync") { diagnoseWritableAccount() }, UiKit.matchWidth(dp(4)))
         addView(secondaryButton("Voir comment Android range un contact") { inspectContact() }, UiKit.matchWidth(dp(8)))

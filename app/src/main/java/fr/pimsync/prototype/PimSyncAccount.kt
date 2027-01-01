@@ -24,7 +24,14 @@ object PimSyncAccount {
 
     /** Ce que les proches partagent, à part : rien de ce compte ne peut partir dans Personnel par erreur. */
     const val COMMON_NAME = "PIMSync Commun"
-    fun common() = Account(COMMON_NAME, ACCOUNT_TYPE)
+    /** Type à part : les applis titrent un compte du nom de son type, et les deux comptes s'appelaient « PIMSync ». */
+    const val COMMON_TYPE = "fr.pimsync.prototype.commun"
+    fun common() = Account(COMMON_NAME, COMMON_TYPE)
+
+    /** Compte Commun jusqu'à la 0.4.68. Voir [CommonFolder.dropLegacyAccount]. */
+    fun legacyCommon() = Account(COMMON_NAME, ACCOUNT_TYPE)
+
+    fun isOurs(type: String?) = type == ACCOUNT_TYPE || type == COMMON_TYPE
 }
 
 class PimSyncAuthenticator(context: Context) : AbstractAccountAuthenticator(context) {
@@ -38,6 +45,10 @@ class PimSyncAuthenticator(context: Context) : AbstractAccountAuthenticator(cont
         requiredFeatures: Array<out String>?,
         options: Bundle?
     ): Bundle {
+        if (accountType == PimSyncAccount.COMMON_TYPE) return Bundle().apply {
+            putInt(AccountManager.KEY_ERROR_CODE, AccountManager.ERROR_CODE_UNSUPPORTED_OPERATION)
+            putString(AccountManager.KEY_ERROR_MESSAGE, "Choisis le dossier Commun dans PIMSync, fenêtre Partage : le compte se crée tout seul.")
+        }
         val account = PimSyncAccount.account()
         AccountManager.get(appContext).addAccountExplicitly(account, null, null)
         return Bundle().apply {

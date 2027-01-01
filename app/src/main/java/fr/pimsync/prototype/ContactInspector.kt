@@ -21,7 +21,7 @@ object ContactInspector {
             "${ContactsContract.RawContacts.CONTACT_ID} = ? AND ${ContactsContract.RawContacts.DELETED} = 0", arrayOf(contactId.toString()), null
         )?.use { buildList { while (it.moveToNext()) add(it.getLong(0) to it.getString(1).orEmpty().ifEmpty { "du téléphone" } +
                 // De quoi savoir si PIMSync a déjà vu la dernière modification.
-                (if (it.getString(1) == PimSyncAccount.ACCOUNT_TYPE) " (${if (it.getInt(2) != 0) "à envoyer" else "envoyée"}, " +
+                (if (PimSyncAccount.isOurs(it.getString(1))) " (${if (it.getInt(2) != 0) "à envoyer" else "envoyée"}, " +
                     "modification ${it.getLong(3)}, format ${it.getString(4)?.substringBefore(':') ?: "ancien"})" else "")) } }.orEmpty()
         return raws.joinToString("\n\n") { (id, type) -> "Fiche $type\n" + rows(context, id) }
             .ifEmpty { "Ce contact n’a aucune fiche." }

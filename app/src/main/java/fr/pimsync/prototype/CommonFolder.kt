@@ -5,6 +5,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.CalendarContract
+import android.provider.ContactsContract.RawContacts
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
@@ -63,7 +64,28 @@ object CommonFolder {
             listOf(PREFERENCE_TREE, PREFERENCE_CONTACTS_RESULT, PREFERENCE_CALENDARS_RESULT, PREFERENCE_HIDDEN).forEach(::remove)
             prefs(context).all.keys.filter { it.startsWith(PREFERENCE_WAITING) || it.startsWith(KEY_PREFIX) || it.startsWith(READ_PREFIX) }.forEach(::remove)
         }.apply()
-        if (android.os.Build.VERSION.SDK_INT >= 22) AccountManager.get(context).removeAccountExplicitly(PimSyncAccount.common())
+        if (android.os.Build.VERSION.SDK_INT >= 22) listOf(PimSyncAccount.common(), PimSyncAccount.legacyCommon())
+            .forEach { AccountManager.get(context).removeAccountExplicitly(it) }
+    }
+
+    private fun hasLegacyAccount(context: Context) = PimSyncAccount.legacyCommon().let { old ->
+        AccountManager.get(context).getAccountsByType(old.type).any { it.name == old.name }
+    }
+
+    /**
+     * Retire l'ancien compte Commun (jusqu'à la 0.4.68) une fois vidé par les synchros des contacts et de l'agenda.
+     * Au moindre doute, ou s'il y reste une fiche ou un agenda, il est gardé jusqu'à la synchro suivante.
+     */
+    fun dropLegacyAccount(context: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 22 || !hasLegacyAccount(context)) return
+        val account = PimSyncAccount.legacyCommon()
+        fun holds(uri: Uri, name: String, type: String) = runCatching {
+            context.contentResolver.query(uri, arrayOf("_id"), "$name = ? AND $type = ?", arrayOf(account.name, account.type), null)!!.use { it.count > 0 }
+        }.getOrDefault(true)
+        val calendars = prefs(context).getBoolean(PimSyncCalendar.PREFERENCE_ENABLED, false) &&
+            holds(CalendarContract.Calendars.CONTENT_URI, CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE)
+        if (calendars || holds(RawContacts.CONTENT_URI, RawContacts.ACCOUNT_NAME, RawContacts.ACCOUNT_TYPE)) return
+        AccountManager.get(context).removeAccountExplicitly(account)
     }
 
     private fun ensureAccount(context: Context) {
@@ -130,16 +152,22 @@ object CommonFolder {
         var changed = false
         fun received() = session.inbox.contacts().mapValues { (id, operation) ->
             val member = session.inbox.members.getValue(SharedIds.ownerOf(id))
-            PimSyncContactsSyncAdapter.Received(operation, member.name, if (session.journal.isReadOnly(id)) null else editKey(context, member.lock))
+            val readOnly = member.lock == null || session.journal.isReadOnly(id)
+            PimSyncContactsSyncAdapter.Received(operation, member.name, if (readOnly) null else editKey(context, member.lock), readOnly)
         }
-        adapter.uploadReceived(session.journal, session.engine, received()) { created ->
-            // Contact créé par l'utilisateur dans le compte Commun : il devient le sien, et il est partagé.
+        fun adopt(created: PimSyncContactsSyncAdapter.ReadContact) {
+            // Contact créé par l'utilisateur dans le compte Commun : il devient le sien. Il n'est pas partagé sans sa case.
             created.blobs.values.forEach(files::writeBlob)
             val id = PimSyncObjects.CONTACT_PREFIX + UUID.randomUUID()
             personal.upsert(id, VCardCodec.encode(created.card))
-            if (session.identity != null) personal.upsert(ShareMark.id(id), ShareMark(true, editable = false, notes = false).encode())
             changed = true
         }
+        // Ancien compte Commun : ses modifications partent, puis ses fiches laissent la place à celles du nouveau compte.
+        if (hasLegacyAccount(context)) PimSyncContactsSyncAdapter(context, PimSyncAccount.legacyCommon()).apply {
+            LostEditNotifier.show(context, uploadReceived(session.journal, session.engine, received(), ::adopt))
+            showReceived(emptyMap())
+        }
+        LostEditNotifier.show(context, adapter.uploadReceived(session.journal, session.engine, received(), ::adopt))
         val publisher = publisher(context, personal, session)
         publisher?.contacts()
         val all = received()
@@ -157,6 +185,7 @@ object CommonFolder {
     fun syncCalendars(context: Context, personal: PimSyncEngine): Boolean = guarded(context, PREFERENCE_CALENDARS_RESULT) {
         val session = open(context, personal) ?: return@guarded null
         ensureAccount(context)
+        if (hasLegacyAccount(context)) SharedCalendarSync(context, session, PimSyncAccount.legacyCommon()).leave()
         val received = SharedCalendarSync(context, session)
         received.upload()
         val publisher = publisher(context, personal, session)

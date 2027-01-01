@@ -4,7 +4,20 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Déplacer des événements plus facilement (1er janvier 2027, à valider)
+## Partager depuis l'appli Contacts, logo et compte « PIMSync Commun » (1er janvier 2027, à valider)
+
+- **Libellé « 👥 Partagé »** : l'ajouter à un contact PIMSync dans l'appli Contacts le partage en lecture seule à la synchro suivante, l'enlever arrête le partage (demande de Greg). « Modifiable » et « Complet » se règlent toujours dans PIMSync, et un contact déjà partagé garde son réglage.
+- Supprimer le libellé entier n'arrête aucun partage : il est refait. Le libellé existe dès que le partage est réglé, même sans contact partagé.
+
+Retours de Greg sur la 0.4.68 : un carré noir à la place du logo et deux comptes PIMSync dans « Choisissez où enregistrer ce contact ».
+
+- **Chez le proche** : le libellé du contact dit « Partagé par Greg · lecture seule » ou « Partagé par Greg · modifiable ». Il passe à « modifiable » une fois le mot de passe de modification saisi sur son téléphone.
+- **Modification annulée** : une notification donne au proche le nom du contact et la raison (lecture seule, mot de passe pas saisi, suppression, note non partagée). Rien si seul un réglage du téléphone a changé.
+- **Logo du compte** : sans fond, flèches et « PIM ». Google Contacts remplit l'icône d'une seule couleur, ce qui changeait le logo de l'application en carré noir.
+- **« PIMSync Commun »** a son propre type de compte, donc son propre titre : « Appareil et PIMSync Commun ». Il reste visible même vide (choix de Greg). À la première synchro, ce que contenait l'ancien compte passe dans le nouveau, modifications non envoyées comprises, puis l'ancien disparaît.
+- Un contact créé par erreur dans « PIMSync Commun » passe dans « PIMSync » à la synchro suivante, **sans être partagé**. Avant, il l'était, en lecture seule et sans la note.
+
+## Signes de partage et déplacement d'événements (1er janvier 2027, APK 0.4.68, à valider)
 
 - **Déplacer vers PIMSync** (agenda) : recherche par titre, prochains événements en premier, choix de l'agenda PIMSync d'arrivée parmi ceux qui sont modifiables sur ce téléphone.
 - **👥 à côté du nom** dans l'appli Agenda du téléphone : agenda partagé avec les proches, cumulable avec 🔒. Affichage seul : le nom synchronisé et celui que voient les proches ne changent pas.

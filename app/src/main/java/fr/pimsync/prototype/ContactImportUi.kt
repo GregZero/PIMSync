@@ -57,8 +57,8 @@ class ContactImportUi(private val context: Context) {
                 ContactsContract.RawContacts.DISPLAY_NAME_PRIMARY
             ),
             "${ContactsContract.RawContacts.DELETED} = 0 AND (${ContactsContract.RawContacts.ACCOUNT_TYPE} IS NULL OR " +
-                "${ContactsContract.RawContacts.ACCOUNT_TYPE} != ?)",
-            arrayOf(PimSyncAccount.ACCOUNT_TYPE),
+                "${ContactsContract.RawContacts.ACCOUNT_TYPE} NOT IN (?, ?))",
+            arrayOf(PimSyncAccount.ACCOUNT_TYPE, PimSyncAccount.COMMON_TYPE),
             null
         )?.use { cursor ->
             while (cursor.moveToNext()) {

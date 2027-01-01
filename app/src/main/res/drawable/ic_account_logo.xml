@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo du compte Android, sans fond : Google Contacts le remplit d'une seule couleur, et un fond en ferait un carré uni. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <group android:translateX="-22" android:translateY="-22">
+        <path
+            android:strokeColor="#3D74E0"
+            android:strokeWidth="4.4"
+            android:strokeLineCap="round"
+            android:pathData="M29.94,41.74A27,27 0 0,1 75.28,37.38" />
+        <path
+            android:strokeColor="#3D74E0"
+            android:strokeWidth="4.4"
+            android:strokeLineCap="round"
+            android:pathData="M78.06,66.26A27,27 0 0,1 32.72,70.62" />
+        <path
+            android:fillColor="#3D74E0"
+            android:pathData="M79.12,42.30L79.22,34.30L71.34,40.46Z" />
+        <path
+            android:fillColor="#3D74E0"
+            android:pathData="M28.88,65.70L28.78,73.70L36.66,67.54Z" />
+        <group android:pivotX="37.185" android:pivotY="54" android:scaleX="1.65" android:scaleY="1.65" android:translateX="16.815">
+            <path
+                android:fillColor="#3D74E0"
+                android:pathData="M25.15 59.08H27.61V55.79H29.3C31.65 55.79 33.14 54.46 33.14 52.36C33.14 50.25 31.66 48.92 29.31 48.92H25.15ZM27.61 53.75V50.95H29.14C30.12 50.95 30.74 51.49 30.74 52.36C30.74 53.22 30.12 53.75 29.14 53.75Z" />
+                <path
+                android:fillColor="#3D74E0"
+                android:pathData="M36.53 48.92H34.08V59.08H36.53Z" />
+                <path
+                android:fillColor="#3D74E0"
+                android:pathData="M37.84 59.08H40.25V54.68C40.25 54.01 40.2 52.79 40.17 51.63C40.51 52.81 40.85 54.03 41.06 54.68L42.54 59.08H44.53L45.99 54.68C46.2 54 46.55 52.73 46.89 51.49C46.87 52.7 46.81 53.99 46.81 54.68V59.08H49.22V48.92H45.58L44.29 52.91C44.1 53.56 43.79 54.67 43.54 55.64C43.29 54.67 42.97 53.56 42.78 52.91L41.47 48.92H37.84Z" />
+                </group>
+    </group>
+</vector>

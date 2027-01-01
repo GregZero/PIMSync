@@ -45,6 +45,8 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - **31 décembre 2026** — Demande de Greg : masquer les comptes d'applications dans « Déplacer vers PIMSync », avec une option pour les afficher, à livrer dans la 0.4. Codé, à valider.
 - **1er janvier 2027** — Greg : l'application recrée un répertoire « PIMSync » dans celui qu'il a préparé. Corrigé, à valider : le sous-dossier s'appelle « data », et un bouton renomme les anciens.
 - **1er janvier 2027** — Greg, APK 0.4.66 ou antérieure : « Déplacer vers PIMSync » d'un événement Google fonctionne. Google Agenda ne permet pas ce changement de compte lui-même. Demandes : recherche, prochains événements en premier, choix de l'agenda d'arrivée, et signes 👥 dans Agenda et Contacts (codé, essayé sur téléphones simulés, à valider).
+- **1er janvier 2027** — Greg, APK 0.4.68 : dans Google Contacts, un carré noir remplace le logo et les deux comptes s'appellent « Appareil et PIMSync ». Corrigé, essayé sur téléphones simulés, à valider : logo sans fond et type de compte à part, titré « PIMSync Commun ».
+- **1er janvier 2027** — Greg, APK 0.4.68 : le libellé « 👥 Partagé » ajouté à la main disparaît, et un proche ne sait ni s'il peut modifier un contact, ni que sa modification est effacée. Codé, essayé sur téléphones simulés, à valider : le libellé partage ou arrête le partage, le libellé du proche dit « lecture seule » ou « modifiable », et une notification signale une modification annulée.
 
 ## Décisions
 

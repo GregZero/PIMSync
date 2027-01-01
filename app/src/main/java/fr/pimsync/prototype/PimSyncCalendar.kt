@@ -133,7 +133,8 @@ object PimSyncCalendar {
         context.contentResolver.query(
             Calendars.CONTENT_URI,
             arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE),
-            "${Calendars.ACCOUNT_TYPE} IS NULL OR ${Calendars.ACCOUNT_TYPE} != ?", arrayOf(PimSyncAccount.ACCOUNT_TYPE), null
+            "${Calendars.ACCOUNT_TYPE} IS NULL OR ${Calendars.ACCOUNT_TYPE} NOT IN (?, ?)",
+            arrayOf(PimSyncAccount.ACCOUNT_TYPE, PimSyncAccount.COMMON_TYPE), null
         )?.use { c -> while (c.moveToNext()) out += CalendarInfo(c.getLong(0), c.getString(1).orEmpty().ifBlank { "(sans nom)" }, c.getString(2), c.getString(3)) }
         return out.sortedBy { it.name.lowercase() }
     }

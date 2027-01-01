@@ -1,5 +1,6 @@
 package fr.pimsync.prototype
 
+import android.accounts.Account
 import android.content.ContentValues
 import android.content.Context
 import android.provider.CalendarContract.Events
@@ -8,8 +9,9 @@ import fr.pimsync.engine.VersionVector
 import org.json.JSONObject
 
 /** Agendas partagés par les proches, dans le compte Commun : un calendrier Android par agenda, modifiable avec son mot de passe. */
-class SharedCalendarSync(private val context: Context, private val session: CommonFolder.Session) {
-    private val account = PimSyncAccount.common()
+class SharedCalendarSync(
+    private val context: Context, private val session: CommonFolder.Session, private val account: Account = PimSyncAccount.common()
+) {
     private val eventsUri = PimSyncCalendar.syncUri(Events.CONTENT_URI, account)
 
     private class Row(val id: Long, val sharedId: String?, val dirty: Boolean, val deleted: Boolean, val version: String?, val originalId: Long?, val calendarId: Long)
@@ -57,6 +59,12 @@ class SharedCalendarSync(private val context: Context, private val session: Comm
             context.contentResolver.update(eventsUri, ContentValues().apply { put(Events.ORIGINAL_SYNC_ID, sharedId); put(Events.DIRTY, 0) },
                 "${Events.ORIGINAL_ID} = ?", arrayOf(masterId.toString()))
         }
+    }
+
+    /** Ancien compte Commun : ses modifications partent, puis ses agendas laissent la place à ceux du nouveau compte. */
+    fun leave() {
+        upload()
+        ours().keys.filterNot { PimSyncCalendar.hasPendingChanges(context, it) }.forEach { PimSyncCalendar.deleteCalendar(context, it, account) }
     }
 
     /** Affiche les agendas reçus ; renvoie leur nombre. Un agenda protégé n'apparaît qu'une fois son mot de passe saisi. */

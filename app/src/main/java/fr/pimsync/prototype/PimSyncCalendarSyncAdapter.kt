@@ -33,7 +33,11 @@ import java.util.UUID
 class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreadedSyncAdapter(context, true, false) {
     override fun onPerformSync(account: Account, extras: Bundle, authority: String, provider: ContentProviderClient, syncResult: SyncResult) =
         Busy.sync(authority, "Synchronisation de l’agenda…") {
-            JournalLock.write { synchronize(PimSyncAccount.account(), syncResult) }
+            JournalLock.write {
+                synchronize(PimSyncAccount.account(), syncResult)
+                // Pas pendant la synchro de l'ancien compte Commun lui-même : Android l'interromprait.
+                if (account == PimSyncAccount.account()) CommonFolder.dropLegacyAccount(context)
+            }
             if (account == PimSyncAccount.account()) PimSyncSchedule.noteRun(context, authority, extras)
         }
 
@@ -246,10 +250,13 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
     }
 }
 
-class PimSyncCalendarSyncService : Service() {
+open class PimSyncCalendarSyncService : Service() {
     private val syncAdapter by lazy { PimSyncCalendarSyncAdapter(this) }
     override fun onBind(intent: Intent?): IBinder = syncAdapter.syncAdapterBinder
 }
+
+/** Le même, déclaré pour le type de compte de Commun : Android en veut un par type. */
+class PimSyncCommonCalendarSyncService : PimSyncCalendarSyncService()
 
 /** Objets du journal que PIMSync synchronise, contacts et agenda confondus. */
 object PimSyncObjects {
