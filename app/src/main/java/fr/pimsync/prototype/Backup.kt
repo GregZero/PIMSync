@@ -135,9 +135,9 @@ object Backup {
         // Tous les contrôles avant la première écriture.
         val cards = choice.others.filter { it.kind == BackupOther.Kind.CONTACTS }.flatMap { ContactPayload.fromArchive(it.bytes.toString(Charsets.UTF_8)) }
         val events = choice.others.filter { it.kind == BackupOther.Kind.CALENDAR }.flatMap { ICalendarCodec.decode(it.bytes.toString(Charsets.UTF_8)) }
-        if (cards.isNotEmpty()) check(ContactImport.ready(context)) { "active d’abord les contacts PIMSync dans Réglages." }
+        if (cards.isNotEmpty()) check(ContactImport.ready(context)) { "active d’abord les contacts PIMSync (onglet Contact)." }
         if (events.isNotEmpty()) {
-            check(PimSyncCalendar.ready(context)) { "active d’abord l’agenda PIMSync dans Réglages." }
+            check(PimSyncCalendar.ready(context)) { "active d’abord l’agenda PIMSync (onglet Agenda)." }
             PimSyncCalendar.importTarget(context)
         }
         val files = store(context)

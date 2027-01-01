@@ -32,7 +32,7 @@ class SharedCalendarSync(private val context: Context, private val session: Comm
         for (masterId in dirty.map { it.originalId ?: it.id }.distinct()) {
             val master = rows("${Events._ID} = ?", arrayOf(masterId.toString())).firstOrNull()
             val calendar = master?.let { session.inbox.calendars[calendars[it.calendarId]] }
-            val key = CommonFolder.editKey(context, calendar?.lock)
+            val key = calendar?.let { CommonFolder.editKey(context, it) }
             if (master == null || calendar == null || key == null) {
                 dirty.filter { it.id == masterId || it.originalId == masterId }.forEach { PimSyncCalendar.deleteSeries(context, it.id, account) }
                 continue
@@ -48,7 +48,9 @@ class SharedCalendarSync(private val context: Context, private val session: Comm
             val sharedId = known ?: SharedIds.newEvent(calendar.id)
             var series = PimSyncCalendar.readSeries(context, masterId)
             if (series.master.uid.isBlank()) series = series.copy(master = series.master.copy(uid = SharedIds.personalEvent(sharedId)))
-            val version = session.journal.signing(key) { session.engine.upsertFromBase(sharedId, ICalendarCodec.encode(series), base) }.version
+            val clear = ICalendarCodec.encode(series)
+            val payload = if (calendar.isPrivate) SharedEvent.seal(clear, checkNotNull(CommonFolder.readKey(context, calendar))) else clear
+            val version = session.journal.signing(key) { session.engine.upsertFromBase(sharedId, payload, base) }.version
             context.contentResolver.update(eventsUri, ContentValues().apply {
                 put(Events._SYNC_ID, sharedId); put(Events.SYNC_DATA1, encodeVersion(version)); put(Events.UID_2445, series.master.uid); put(Events.DIRTY, 0)
             }, "${Events._ID} = ?", arrayOf(masterId.toString()))
@@ -57,20 +59,26 @@ class SharedCalendarSync(private val context: Context, private val session: Comm
         }
     }
 
-    /** Affiche les agendas reçus ; renvoie leur nombre. */
+    /** Affiche les agendas reçus ; renvoie leur nombre. Un agenda protégé n'apparaît qu'une fois son mot de passe saisi. */
     fun show(): Int {
-        val shown = session.inbox.calendars.mapValues { (id, calendar) ->
+        val keys = session.inbox.calendars.mapValues { (_, calendar) -> CommonFolder.readKey(context, calendar) }
+        val open = session.inbox.calendars.mapNotNull { (id, calendar) ->
+            (if (calendar.isPrivate) keys[id]?.let(calendar::open) else calendar)?.let { id to it }
+        }.toMap()
+        val shown = open.mapValues { (id, calendar) ->
             val from = session.inbox.members.getValue(SharedIds.ownerOf(id)).name
-            PimSyncCalendar.ensureNamed(context, id, "${calendar.name} ($from)", calendar.color, CommonFolder.editKey(context, calendar.lock) == null, account)
+            PimSyncCalendar.ensureNamed(context, id, "${calendar.name} ($from)", calendar.color, CommonFolder.editKey(context, calendar) == null, account)
         }
         ours().filterValues { it !in shown }.keys.forEach { PimSyncCalendar.deleteCalendar(context, it, account) }
         val local = rows("${inCalendars(shown.values)} AND ${Events.ORIGINAL_ID} IS NULL").filter { it.sharedId != null }.associateBy { it.sharedId!! }
-        val wanted = session.inbox.events()
+        val wanted = session.inbox.events().filterKeys { SharedIds.calendarOf(it) in shown }
         for ((id, operation) in wanted) {
             val existing = local[id]
             if (existing?.dirty == true || (existing != null && decodeVersion(existing.version) == operation.version)) continue
             try {
-                PimSyncCalendar.writeSeries(context, shown.getValue(SharedIds.calendarOf(id)), existing?.id, ICalendarCodec.decodeOne(operation.payload.orEmpty()), id,
+                val calendar = SharedIds.calendarOf(id)
+                val clear = checkNotNull(SharedEvent.open(operation.payload.orEmpty(), keys[calendar])) { "illisible avec ce mot de passe" }
+                PimSyncCalendar.writeSeries(context, shown.getValue(calendar), existing?.id, ICalendarCodec.decodeOne(clear), id,
                     encodeVersion(operation.version), account)
             } catch (error: Exception) {
                 Log.w("PimSyncCommun", "Événement $id ignoré", error)

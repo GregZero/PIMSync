@@ -78,8 +78,13 @@ object CalendarCrypto {
     fun matches(key: ByteArray, check: String): Boolean = runCatching { decrypt(key, check) == CHECK_TEXT }.getOrDefault(false)
 
     /** « iv:texte chiffré », en hexadécimal. */
-    fun encrypt(key: ByteArray, plain: String): String {
-        val iv = ByteArray(12).also(SecureRandom()::nextBytes)
+    fun encrypt(key: ByteArray, plain: String): String = encrypt(key, plain, ByteArray(12).also(SecureRandom()::nextBytes))
+
+    /** Même clé et même texte : même résultat. Deux appareils qui font la même écriture chacun de son côté ne se croisent pas. */
+    fun encryptSame(key: ByteArray, plain: String): String = encrypt(key, plain, javax.crypto.Mac.getInstance("HmacSHA256")
+        .apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal("pimsync-iv:$plain".toByteArray(Charsets.UTF_8)).copyOf(12))
+
+    private fun encrypt(key: ByteArray, plain: String, iv: ByteArray): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
         return b64e.encodeToString(iv) + ":" + b64e.encodeToString(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
@@ -110,9 +115,9 @@ object EventPayload {
     }
 
     /** Chiffre telle quelle une charge utile en clair (mot de passe ajouté après la création de l'agenda). */
-    fun encryptClear(payload: String, key: ByteArray): String {
+    fun encryptClear(payload: String, key: ByteArray, same: Boolean = false): String {
         require(!isEncrypted(payload)) { "Événement déjà chiffré" }
-        return ENC + calendarOf(payload) + ":" + CalendarCrypto.encrypt(key, payload)
+        return ENC + calendarOf(payload) + ":" + if (same) CalendarCrypto.encryptSame(key, payload) else CalendarCrypto.encrypt(key, payload)
     }
 
     /** Charge utile en clair, ou null si la clé n'est pas la bonne. */

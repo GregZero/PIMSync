@@ -123,7 +123,7 @@ class CalendarManagerActivity : Activity() {
 
     private fun renderList() {
         title.text = "Agendas"
-        content.addView(sectionTitle("Agendas partagés"))
+        content.addView(sectionTitle("Mes agendas"))
         content.addView(card().apply {
             setPadding(0, dp(4), 0, dp(4))
             items.forEachIndexed { index, item ->
@@ -373,6 +373,7 @@ class CalendarManagerActivity : Activity() {
         form("Protéger « ${def.name} »",
             "Les événements seront chiffrés. Sur tes autres appareils, l’agenda disparaîtra jusqu’à ce que tu y saisisses le mot de passe.\n\n" +
                 "À savoir : le journal garde son historique. Ce qui a déjà été écrit en clair reste lisible dans les anciens fichiers du dossier partagé.\n\n" +
+                "S’il est partagé avec tes proches, il le reste, chiffré : ils devront saisir ce mot de passe.\n\n" +
                 "Un mot de passe oublié ne se récupère pas.",
             "Protéger", password, confirm) {
             val secret = password.text.toString()
@@ -405,6 +406,7 @@ class CalendarManagerActivity : Activity() {
             .setTitle("Retirer le mot de passe de « ${def.name} » ?")
             .setMessage("Tous ses événements redeviendront lisibles par toute personne qui a accès au dossier partagé.\n\n" +
                 "L’agenda s’affichera sur tous tes appareils sans mot de passe, sauf là où tu l’as masqué.\n\n" +
+                "S’il est partagé avec tes proches, le partage s’arrête. Tu pourras le partager à nouveau, sans mot de passe.\n\n" +
                 "Tu pourras remettre un mot de passe, mais ce qui aura été écrit en clair restera lisible dans les anciens fichiers du dossier.")
             .setPositiveButton("Retirer") { _, _ -> removePassword(def) }
             .setNegativeButton("Annuler", null)

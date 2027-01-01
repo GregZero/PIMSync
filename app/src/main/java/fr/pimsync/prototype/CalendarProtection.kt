@@ -16,12 +16,14 @@ object CalendarProtection {
     /**
      * Rend l'agenda privé puis réécrit ses événements chiffrés ; renvoie leur nombre. Tous les contrôles passent
      * avant la première écriture. Interrompu en route, il se termine avec [encryptEvents].
+     * Déjà partagé avec les proches, l'agenda le reste, chiffré : ils devront saisir ce mot de passe.
      */
     fun protect(engine: PimSyncEngine, def: CalendarDef, secret: String, saveKey: (ByteArray) -> Unit): Int {
         val all = engine.inspectAll()
         checkNoConflict(all, def.objectId)
-        check(!ShareMark.of(all.firstOrNull { it.objectId == ShareMark.id(def.objectId) }).shared) {
-            "cet agenda est partagé avec tes proches. Retire-le d’abord du partage."
+        val mark = ShareMark.of(all.firstOrNull { it.objectId == ShareMark.id(def.objectId) })
+        check(!mark.shared || secret.length >= SharedKeys.MIN_PASSWORD) {
+            "cet agenda est partagé avec tes proches, son mot de passe doit avoir au moins ${SharedKeys.MIN_PASSWORD} caractères."
         }
         // Sinon ils resteraient chiffrés avec l'ancien mot de passe, que plus aucun téléphone ne garderait.
         check(encryptedEvents(all, def.objectId).isEmpty()) {
@@ -31,6 +33,8 @@ object CalendarProtection {
         // La clé d'abord : si la suite échoue, l'agenda ne se retrouve pas privé sans clé sur ce téléphone.
         saveKey(key)
         engine.upsert(def.objectId, CalendarDefs.encode(secured))
+        // Un seul mot de passe : celui de l'agenda remplace l'ancien mot de passe de modification.
+        if (mark.covers(def)) engine.upsert(ShareMark.id(def.objectId), ShareMark(true, mark.lock?.let { SharedKeys.lockWith(key) }, protected = true).encode())
         return encryptEvents(engine, def.objectId, key)
     }
 
@@ -49,11 +53,14 @@ object CalendarProtection {
     /**
      * Retire le mot de passe : les événements sont réécrits en clair, puis l'agenda cesse d'être privé.
      * Interrompu en route, l'agenda reste privé et on peut recommencer. Sert aussi à finir un retrait, quand un autre
-     * téléphone a encore envoyé un événement chiffré.
+     * téléphone a encore envoyé un événement chiffré. Partagé avec les proches, l'agenda ne l'est plus : le contenu
+     * protégé ne leur parvient en clair que si l'utilisateur coche à nouveau.
      */
     fun unprotect(engine: PimSyncEngine, def: CalendarDef, key: ByteArray): Removal {
         val all = engine.inspectAll()
         checkNoConflict(all, def.objectId)
+        if (def.isPrivate && ShareMark.of(all.firstOrNull { it.objectId == ShareMark.id(def.objectId) }).shared)
+            engine.upsert(ShareMark.id(def.objectId), ShareMark(false).encode())
         val encrypted = encryptedEvents(all, def.objectId)
         val clear = encrypted.mapNotNull { (id, payload) -> EventPayload.decryptToClear(payload, key)?.let { id to it } }
         clear.forEach { (id, payload) -> engine.upsert(id, payload) }

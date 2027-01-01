@@ -21,8 +21,10 @@ import fr.pimsync.engine.ObjectState
 import fr.pimsync.engine.PimSyncEngine
 import fr.pimsync.engine.SnapshotStore
 import fr.pimsync.prototype.UiKit.actionRow
+import fr.pimsync.prototype.UiKit.activeIf
 import fr.pimsync.prototype.UiKit.card
 import fr.pimsync.prototype.UiKit.dp
+import fr.pimsync.prototype.UiKit.group
 import fr.pimsync.prototype.UiKit.primaryButton
 import fr.pimsync.prototype.UiKit.secondaryButton
 import fr.pimsync.prototype.UiKit.sectionTitle
@@ -75,43 +77,63 @@ class SharedActivity : Activity() {
             content.addView(card().apply { addView(text("Dossier Commun illisible : $problem", 15f, UiKit.WARN_TEXT)) }, UiKit.matchWidth(dp(6)))
         }
 
-        content.addView(sectionTitle("Ce que je partage"))
         val identity = state.identity
-        if (identity == null) {
-            content.addView(text("Tu reçois ce que tes proches partagent. Donne ton prénom pour partager à ton tour.", 14f, UiKit.MUTED).apply { setPadding(dp(4), 0, dp(4), dp(8)) })
-            content.addView(primaryButton("Commencer à partager") { askName(null) }, UiKit.matchWidth())
-        } else {
-            content.addView(actionRow("Contacts partagés", if (state.sharedContacts == 0) "Aucun. Touche pour en choisir" else "${state.sharedContacts} contact(s)") {
-                startActivity(Intent(this, SharedContactsActivity::class.java))
-            }, UiKit.matchWidth())
-            content.addView(actionRow("Qui peut modifier mes contacts", lockLabel(identity.lock)) { chooseLock("tes contacts partagés", identity.lock, ::saveContactLock) }, UiKit.matchWidth(dp(8)))
-            content.addView(switchRow("Partager aussi les notes", "Le champ « Note » de tous les contacts partagés", identity.notes) { on ->
-                changeIdentity(if (on) "Les notes seront partagées." else "Les notes ne sont plus partagées. Celles déjà envoyées restent dans l’historique du dossier.") { it.copy(notes = on) }
-            }, UiKit.matchWidth(dp(8)))
-            state.calendars.forEach { calendar -> calendarRows(calendar) }
-            content.addView(note("Partent aussi : photo, adresses, anniversaire. Ne partent jamais : libellés, favoris, fiche d’appel. " +
-                "Tous les membres du dossier Commun voient ce qui est partagé."))
-        }
+        if (identity == null) content.addView(card().apply {
+            addView(text("Tu reçois ce que tes proches partagent", 16f, bold = true))
+            addView(text("Donne ton prénom pour partager à ton tour.", 14f, UiKit.MUTED))
+            addView(primaryButton("Commencer à partager") { askName(null) }, UiKit.matchWidth(dp(12)))
+        }, UiKit.matchWidth(dp(6)))
 
-        content.addView(sectionTitle("Ce que je reçois"))
+        content.addView(sectionTitle("Je partage : mes contacts"))
+        val some = identity != null && state.sharedContacts > 0
+        content.addView(group(
+            actionRow("Contacts partagés", if (state.sharedContacts == 0) "Aucun. Touche pour en choisir" else "${state.sharedContacts} contact(s). Qui peut voir : tous mes proches") {
+                startActivity(Intent(this, SharedContactsActivity::class.java))
+            }.activeIf(identity != null),
+            editableRow(some, identity?.lock, "tes contacts partagés", ::saveContactLock),
+            switchRow("Avec leurs notes", "Le champ « Note » de tous les contacts partagés", identity?.notes == true) { on ->
+                changeIdentity(if (on) "Les notes seront partagées." else "Les notes ne sont plus partagées. Celles déjà envoyées restent dans l’historique du dossier.") { it.copy(notes = on) }
+            }.activeIf(some)
+        ), UiKit.matchWidth())
+        content.addView(note("Partent aussi : photo, adresses, anniversaire. Ne partent jamais : libellés, favoris, fiche d’appel."))
+
+        content.addView(sectionTitle("Je partage : mes agendas"))
+        if (state.calendars.isEmpty()) content.addView(note("Active d’abord l’agenda dans l’onglet Agenda."))
+        state.calendars.forEachIndexed { index, calendar -> content.addView(calendarGroup(calendar, identity != null), UiKit.matchWidth(if (index == 0) 0 else dp(8))) }
+        content.addView(note("🔒 = agenda avec mot de passe. On l’ajoute ou le retire dans « Gérer les agendas », onglet Agenda."))
+
+        content.addView(sectionTitle("Je reçois"))
         if (state.members.isEmpty()) content.addView(note("Rien pour l’instant. Tes proches doivent choisir le même dossier Commun dans leur PIMSync."))
-        state.members.forEach(::memberRows)
+        state.members.forEachIndexed { index, member -> content.addView(memberGroup(member), UiKit.matchWidth(if (index == 0) 0 else dp(8))) }
         val hidden = preferences.getStringSet(CommonFolder.PREFERENCE_HIDDEN, null).orEmpty()
         if (hidden.isNotEmpty()) content.addView(actionRow("Déjà dans tes contacts", "${hidden.size} fiche(s) reçue(s) non affichée(s)") {
             AlertDialog.Builder(this).setTitle("Fiches non affichées")
                 .setMessage("Même numéro ou même e-mail qu’un contact que tu as déjà :\n\n" + hidden.sorted().joinToString("\n")).setPositiveButton("Fermer", null).show()
         }, UiKit.matchWidth(dp(8)))
 
-        content.addView(sectionTitle("Sur ce téléphone"))
-        content.addView(actionRow("Dossier Commun", UiKit.folderName(tree)) { chooseFolder() }, UiKit.matchWidth())
-        if (identity != null) content.addView(actionRow("Mon nom", "${identity.name}, vu par tes proches") { askName(identity) }, UiKit.matchWidth(dp(8)))
-        content.addView(card().apply { addView(text(lastResults(), 14f, UiKit.MUTED)) }, UiKit.matchWidth(dp(8)))
+        content.addView(sectionTitle("Réglages du partage"))
+        content.addView(group(
+            actionRow("Mon nom", if (identity == null) "Pas encore donné" else "${identity.name}, vu par tes proches") { askName(identity) },
+            actionRow("Dossier Commun", UiKit.folderName(tree)) { chooseFolder() },
+            actionRow("Dernière synchro", lastSummary()) {
+                AlertDialog.Builder(this).setTitle("Dernière synchro du dossier Commun").setMessage(lastResults()).setPositiveButton("Fermer", null).show()
+            }
+        ), UiKit.matchWidth())
+        content.addView(actionRow("Ranger le dossier Commun", "Renommer en « data » son sous-dossier « PIMSync-Commun »") {
+            FolderTidy.ask(this, "Commun") { CommonFolder.files(this) }
+        }.apply { visibility = android.view.View.GONE; FolderTidy.refresh(this@SharedActivity, this) { CommonFolder.files(this@SharedActivity) } }, UiKit.matchWidth(dp(8)))
         if (CommonFolder.waiting(this) > 0) {
             content.addView(secondaryButton("Republier depuis ce téléphone") { confirmRepublish() }, UiKit.matchWidth(dp(8)))
             content.addView(note("Ce téléphone attend des changements d’un autre de tes appareils. C’est normal quelques minutes. À utiliser seulement si ton dossier Personnel a été recréé."))
         }
         content.addView(secondaryButton("Ne plus utiliser Commun ici") { confirmForget() }.apply { setTextColor(UiKit.DANGER) }, UiKit.matchWidth(dp(8)))
     }
+
+    /** Un interrupteur, le même partout ; grisé tant que rien n'est partagé. L'activer demande un mot de passe. */
+    private fun editableRow(active: Boolean, lock: EditLock?, what: String, save: (EditLock?, String) -> Unit) =
+        switchRow("Modifiable par mes proches", if (lock == null) "Qui peut modifier : moi uniquement" else "Qui peut modifier : moi, et ceux à qui j’ai donné le mot de passe", lock != null) { on ->
+            if (on) newPassword(what, save) else save(null, "Tes proches ne peuvent plus modifier $what.")
+        }.activeIf(active)
 
     private fun renderSetup(state: State) {
         content.addView(card().apply {
@@ -125,35 +147,95 @@ class SharedActivity : Activity() {
         if (state.identity != null) content.addView(note("Tu partages déjà en tant que « ${state.identity.name} » depuis un autre appareil."))
     }
 
-    private fun calendarRows(calendar: Calendar) {
+    private fun calendarGroup(calendar: Calendar, ready: Boolean): android.view.View {
         val def = calendar.def
-        if (def.isPrivate) {
-            content.addView(actionRow("Agenda « ${def.name} »", "🔒 Privé : retire son mot de passe pour pouvoir le partager") {
-                toast("Un agenda privé est chiffré. Retire d’abord son mot de passe dans Gérer les agendas.")
-            }, UiKit.matchWidth(dp(8)))
-            return
-        }
-        content.addView(switchRow("Agenda « ${def.name} »", if (calendar.mark.shared) "Partagé, avec tous ses événements" else "Non partagé", calendar.mark.shared) { on ->
-            mark(def.objectId, calendar.mark.copy(shared = on), if (on) "Agenda « ${def.name} » partagé." else "Agenda « ${def.name} » retiré du partage.")
-        }, UiKit.matchWidth(dp(8)))
-        if (calendar.mark.shared) content.addView(actionRow("Qui peut modifier « ${def.name} »", lockLabel(calendar.mark.lock)) {
-            chooseLock("l’agenda « ${def.name} »", calendar.mark.lock) { lock, message -> mark(def.objectId, ShareMark(true, lock), message) }
-        }, UiKit.matchWidth(dp(4)))
+        val shared = calendar.mark.covers(def)
+        val lock = calendar.mark.lock
+        if (def.isPrivate) return protectedGroup(def, shared, lock, ready)
+        return group(
+            switchRow(def.name, if (shared) "Partagé. Qui peut voir : tous mes proches" else "Non partagé", shared) { on ->
+                mark(def.objectId, ShareMark(on, lock?.takeIf { !it.usesReadKey }), if (on) "Agenda « ${def.name} » partagé." else "Agenda « ${def.name} » retiré du partage.")
+            }.activeIf(ready),
+            editableRow(ready && shared, lock.takeIf { shared }, "l’agenda « ${def.name} »") { new, message -> mark(def.objectId, ShareMark(true, new), message) }
+        )
     }
 
-    private fun lockLabel(lock: EditLock?) = if (lock == null) "Moi seulement, lecture seule pour tes proches" else "Moi, et ceux qui ont le mot de passe"
+    /** Agenda avec mot de passe : il part chiffré, et le même mot de passe sert à le lire et, au choix, à le modifier. */
+    private fun protectedGroup(def: CalendarDef, shared: Boolean, lock: EditLock?, ready: Boolean): android.view.View {
+        val key = CalendarSettings.key(this, def)
+        val editable = shared && lock != null
+        val editableRow = switchRow("Modifiable par mes proches", if (editable) "Qui peut modifier : moi, et ceux qui ont le même mot de passe" else "Qui peut modifier : moi uniquement", editable) { on ->
+            mark(def.objectId, ShareMark(true, if (on) SharedKeys.lockWith(key!!) else null, protected = true),
+                if (on) "Tes proches qui ont le mot de passe peuvent modifier « ${def.name} »." else "« ${def.name} » est en lecture seule pour tes proches.")
+        }.activeIf(ready && shared && key != null)
+        val title = "🔒 ${def.name}"
+        if (key == null) {
+            fun enterPassword() = startActivity(Intent(this, CalendarManagerActivity::class.java))
+            return group(actionRow(title, (if (shared) "Partagé" else "Non partagé") + ". Mot de passe à saisir sur ce téléphone") {
+                if (!shared) enterPassword()
+                else AlertDialog.Builder(this).setTitle("« ${def.name} » est partagé")
+                    .setMessage("Son mot de passe n’est pas saisi sur ce téléphone. Tu peux le saisir dans « Gérer les agendas », ou arrêter le partage.")
+                    .setPositiveButton("Gérer les agendas") { _, _ -> enterPassword() }
+                    .setNeutralButton("Arrêter le partage") { _, _ -> mark(def.objectId, ShareMark(false), "Agenda « ${def.name} » retiré du partage.") }
+                    .setNegativeButton("Annuler", null).show()
+            }.activeIf(ready), editableRow)
+        }
+        return group(switchRow(title, if (shared) "Partagé. Qui peut voir : ceux qui ont son mot de passe" else "Non partagé", shared) { on ->
+            if (!on) mark(def.objectId, ShareMark(false), "Agenda « ${def.name} » retiré du partage.")
+            else AlertDialog.Builder(this).setTitle("Partager « ${def.name} » ?")
+                .setMessage("L’agenda part chiffré. Tes proches voient seulement qu’un agenda protégé existe. Pour lire son nom et ses événements, " +
+                    "ils saisissent une fois le mot de passe de cet agenda, que tu leur donnes.\n\nIls doivent avoir la même version de PIMSync que toi.")
+                .setPositiveButton("Partager") { _, _ -> mark(def.objectId, ShareMark(true, null, protected = true), "Agenda « ${def.name} » partagé.") }
+                .setNegativeButton("Annuler") { _, _ -> redraw() }.setOnCancelListener { redraw() }.show()
+        }.activeIf(ready), editableRow)
+    }
 
-    private fun memberRows(item: Member) {
+    /** Remet les interrupteurs dans leur état réel après une fenêtre annulée. */
+    private fun redraw() { state?.let(::render) }
+
+    private fun memberGroup(item: Member): android.view.View {
         val member = item.member
-        content.addView(row(member.name, if (item.contacts == 0) "Aucun contact partagé" else "${item.contacts} contact(s)", if (item.contacts == 0) null else member.lock, "les contacts de ${member.name}"),
-            UiKit.matchWidth(dp(8)))
-        item.calendars.forEach { content.addView(row("Agenda « ${it.name} »", "Partagé par ${member.name}", it.lock, "l’agenda « ${it.name} »"), UiKit.matchWidth(dp(4))) }
+        val title = text("👤 ${member.name}", 16f, bold = true).apply { setPadding(dp(16), dp(12), dp(16), dp(12)) }
+        val contacts = row("Contacts", if (item.contacts == 0) "Aucun contact partagé" else "${item.contacts} contact(s)", member.lock, "les contacts de ${member.name}").activeIf(item.contacts > 0)
+        val calendars = item.calendars.map { if (it.isPrivate) protectedRow(it, member.name) else row("Agenda « ${it.name} »", "Visible sans mot de passe", it.lock, "l’agenda « ${it.name} »") }
+        return group(title, contacts, *calendars.toTypedArray())
     }
 
     private fun row(title: String, detail: String, lock: EditLock?, what: String) = when {
         lock == null -> actionRow(title, "$detail · lecture seule") { toast("Lecture seule : seule la personne qui partage peut modifier.") }
         CommonFolder.editKey(this, lock) != null -> actionRow(title, "$detail · tu peux modifier") { toast("Mot de passe déjà saisi sur ce téléphone.") }
-        else -> actionRow(title, "$detail · lecture seule, touche pour saisir le mot de passe") { unlock(what, lock) }
+        else -> actionRow(title, "$detail · lecture seule. Pour modifier, touche et saisis le mot de passe") { unlock(what, lock) }
+    }
+
+    private fun protectedRow(calendar: SharedCalendar, from: String): android.view.View {
+        val opened = CommonFolder.readKey(this, calendar)?.let(calendar::open)
+            ?: return actionRow("🔒 Agenda protégé", "Touche pour saisir son mot de passe et le voir") { openProtected(calendar, from) }
+        val editable = CommonFolder.editKey(this, calendar) != null
+        return actionRow("🔒 Agenda « ${opened.name} »", if (editable) "Ouvert · tu peux modifier" else "Ouvert · lecture seule") {
+            toast(if (editable) "Mot de passe déjà saisi sur ce téléphone." else "Lecture seule : $from n’a pas autorisé la modification.")
+        }
+    }
+
+    private fun openProtected(calendar: SharedCalendar, from: String) {
+        val password = field("Mot de passe", password = true)
+        UiKit.form(this, "Ouvrir l’agenda protégé de $from", "Demande son mot de passe à $from. Tu ne le saisis qu’une fois sur ce téléphone.", "Valider", password) {
+            val secret = password.text.toString()
+            if (secret.isEmpty()) "Saisis le mot de passe."
+            else {
+                work("Vérification du mot de passe…", { runCatching { CalendarCrypto.deriveKey(secret, calendar.salt) }.getOrNull()?.takeIf { calendar.open(it) != null } }) { key ->
+                    if (key == null) toast("Mot de passe incorrect.")
+                    else { CommonFolder.saveReadKey(this, calendar, key); CommonFolder.requestSync(this); toast("Agenda ouvert. Il va apparaître sur ce téléphone."); reload() }
+                }
+                null
+            }
+        }
+    }
+
+    private fun lastSummary(): String {
+        val keys = listOf(CommonFolder.PREFERENCE_CONTACTS_RESULT, CommonFolder.PREFERENCE_CALENDARS_RESULT).filter { preferences.getString(it, null) != null }
+        if (keys.isEmpty()) return "Pas encore synchronisé"
+        val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(keys.maxOf { preferences.getLong(it + "_time", 0L) }))
+        return if (keys.all { preferences.getString(it, null)!!.startsWith("Réussite") }) "Réussie, $time" else "Échec, $time. Touche pour voir pourquoi"
     }
 
     private fun lastResults(): String = listOf("Contacts" to CommonFolder.PREFERENCE_CONTACTS_RESULT, "Agendas" to CommonFolder.PREFERENCE_CALENDARS_RESULT).mapNotNull { (label, key) ->
@@ -166,7 +248,9 @@ class SharedActivity : Activity() {
     // --- Dossier ---
 
     @Suppress("DEPRECATION")
-    private fun chooseFolder() = startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_TREE)
+    private fun chooseFolder() = FolderTidy.explain(this, "Commun", "Ce dossier est partagé avec tes proches dans Syncthing. Il doit être à part de ton dossier Personnel.") {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_TREE)
+    }
 
     @Deprecated("Réponse du sélecteur de dossier")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -179,10 +263,13 @@ class SharedActivity : Activity() {
             CommonFolder.problem(this, chosen, preferences.getString("tree_uri", null)?.let(Uri::parse))
         }) { problem ->
             if (problem != null) { AlertDialog.Builder(this).setTitle("Dossier refusé").setMessage(problem).setPositiveButton("Fermer", null).show(); return@work }
-            CommonFolder.use(this, chosen)
-            toast("Dossier Commun choisi. Synchronisation demandée.")
-            if (state?.identity == null) askName(null)
-            reload()
+            val root = DocumentFile.fromTreeUri(this, chosen)
+            FolderTidy.confirmIfBusy(this, root?.let { SafOperationStore(this, it, "", SafOperationStore.COMMON) }, ::chooseFolder) {
+                CommonFolder.use(this, chosen)
+                toast("Dossier Commun choisi. Synchronisation demandée.")
+                if (state?.identity == null) askName(null)
+                reload()
+            }
         }
     }
 
@@ -228,15 +315,6 @@ class SharedActivity : Activity() {
     private fun mark(personalId: String, mark: ShareMark, message: String) =
         write("Enregistrement…", { engine -> engine.upsert(ShareMark.id(personalId), mark.encode()) }, message)
 
-    private fun chooseLock(what: String, lock: EditLock?, save: (EditLock?, String) -> Unit) {
-        if (lock == null) { newPassword(what, save); return }
-        AlertDialog.Builder(this).setTitle("Mot de passe de modification")
-            .setMessage("Tes proches qui ont le mot de passe peuvent modifier $what. PIMSync ne peut pas te le réafficher.")
-            .setPositiveButton("Changer") { _, _ -> newPassword(what, save) }
-            .setNeutralButton("Lecture seule") { _, _ -> save(null, "Tes proches ne peuvent plus modifier $what.") }
-            .setNegativeButton("Annuler", null).show()
-    }
-
     private fun newPassword(what: String, save: (EditLock?, String) -> Unit) {
         val password = field("Mot de passe", password = true)
         val confirm = field("Confirmer le mot de passe", password = true)
@@ -248,7 +326,7 @@ class SharedActivity : Activity() {
                 secret != confirm.text.toString() -> "Les deux mots de passe sont différents."
                 else -> { work("Préparation du mot de passe…", { SharedKeys.lock(secret) }) { save(it, "Mot de passe enregistré.") }; null }
             }
-        }
+        }.setOnDismissListener { redraw() }
     }
 
     private fun unlock(what: String, lock: EditLock) {

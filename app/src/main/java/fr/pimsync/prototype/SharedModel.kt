@@ -78,9 +78,20 @@ data class SharedIdentity(
     }
 }
 
-/** Case « Partager » d'un contact ou d'un agenda. [lock] : mot de passe de modification, pour un agenda. */
-data class ShareMark(val shared: Boolean, val lock: EditLock? = null) {
-    fun encode(): String = JSONObject().apply { put("shared", shared); lock?.let { put("lock", it.toJson()) } }.toString()
+/**
+ * Case « Partager » d'un contact ou d'un agenda. [lock] : mot de passe de modification, pour un agenda.
+ * [protected] : l'agenda avait un mot de passe quand la case a été cochée. S'il ne l'a plus, la case ne vaut plus :
+ * un contenu protégé ne doit jamais partir en clair sans un nouvel accord.
+ */
+data class ShareMark(val shared: Boolean, val lock: EditLock? = null, val protected: Boolean = false) {
+    fun encode(): String = JSONObject().apply {
+        put("shared", shared)
+        lock?.let { put("lock", it.toJson()) }
+        if (protected) put("protected", true)
+    }.toString()
+
+    /** Partage valable pour l'état actuel de l'agenda. */
+    fun covers(def: CalendarDef): Boolean = shared && protected == def.isPrivate
 
     companion object {
         fun id(personalId: String) = SharedIds.SHARE + personalId
@@ -93,8 +104,9 @@ data class ShareMark(val shared: Boolean, val lock: EditLock? = null) {
                 else -> emptyList()
             }
             val marks = heads.map { head -> runCatching { JSONObject(head.payload.orEmpty()) }.getOrNull()
-                ?.let { ShareMark(it.optBoolean("shared"), runCatching { EditLock.from(it.optJSONObject("lock")) }.getOrNull()) } ?: ShareMark(false) }
-            return ShareMark(marks.isNotEmpty() && marks.all { it.shared }, marks.firstOrNull()?.lock)
+                ?.let { ShareMark(it.optBoolean("shared"), runCatching { EditLock.from(it.optJSONObject("lock")) }.getOrNull(), it.optBoolean("protected")) } ?: ShareMark(false) }
+            val agreed = marks.isNotEmpty() && marks.all { it.shared } && marks.map { it.protected }.distinct().size == 1
+            return ShareMark(agreed, marks.firstOrNull()?.lock, marks.firstOrNull()?.protected == true)
         }
     }
 }
@@ -110,13 +122,49 @@ data class SharedMember(val owner: String, val name: String, val lock: EditLock?
     }
 }
 
-data class SharedCalendar(val id: String, val name: String, val color: Int, val lock: EditLock?) {
+/**
+ * Agenda dans Commun. Protégé, il ne montre que son existence : nom et couleur sont chiffrés dans [secret], comme ses
+ * événements, avec la clé tirée de son mot de passe ([salt], [check] : voir [CalendarDef]).
+ */
+data class SharedCalendar(
+    val id: String, val name: String, val color: Int, val lock: EditLock?,
+    val salt: String = "", val check: String = "", val secret: String = ""
+) {
+    val isPrivate: Boolean get() = salt.isNotEmpty()
+
+    fun accepts(key: ByteArray): Boolean = isPrivate && CalendarCrypto.matches(key, check)
+
+    /** L'agenda avec son vrai nom, ou null si la clé n'est pas la bonne. */
+    fun open(key: ByteArray): SharedCalendar? = if (!accepts(key)) null else runCatching {
+        val hidden = JSONObject(CalendarCrypto.decrypt(key, secret))
+        copy(name = hidden.optString("name").ifBlank { "Agenda" }, color = hidden.optInt("color", CalendarDefs.DEFAULT_COLOR))
+    }.getOrNull()
+
     companion object {
-        fun encode(def: CalendarDef, lock: EditLock?): String =
-            JSONObject().apply { put("name", def.name); put("color", def.color); lock?.let { put("lock", it.toJson()) } }.toString()
+        /** Affiché tant que le mot de passe n'est pas saisi, et par les versions qui ne savent pas le demander. */
+        const val HIDDEN_NAME = "Agenda protégé"
+
+        /** [key] : clé de l'agenda s'il est protégé. Un verrou de l'autre sorte (mot de passe ajouté ou retiré depuis) ne part pas. */
+        fun encode(def: CalendarDef, lock: EditLock?, key: ByteArray? = null): String = JSONObject().apply {
+            if (def.isPrivate) {
+                val hidden = JSONObject().put("name", def.name).put("color", def.color).toString()
+                put("name", HIDDEN_NAME); put("salt", def.salt); put("check", def.check)
+                put("secret", CalendarCrypto.encrypt(checkNotNull(key) { "Agenda protégé sans sa clé" }, hidden))
+            } else { put("name", def.name); put("color", def.color) }
+            lock?.takeIf { it.usesReadKey == def.isPrivate }?.let { put("lock", it.toJson()) }
+        }.toString()
 
         fun decode(id: String, payload: String): SharedCalendar = JSONObject(payload).let {
-            SharedCalendar(id, it.optString("name").ifBlank { "Agenda" }, it.optInt("color", CalendarDefs.DEFAULT_COLOR), EditLock.from(it.optJSONObject("lock")))
+            SharedCalendar(id, it.optString("name").ifBlank { "Agenda" }, it.optInt("color", CalendarDefs.DEFAULT_COLOR), EditLock.from(it.optJSONObject("lock")),
+                it.optString("salt"), it.optString("check"), it.optString("secret"))
+        }
+
+        /** Chiffrer deux fois le même nom donne deux textes différents : un agenda protégé se compare une fois ouvert. */
+        fun same(a: String, b: String, key: ByteArray?): Boolean {
+            if (a == b) return true
+            if (key == null) return false
+            fun opened(payload: String) = runCatching { decode("", payload).open(key)?.copy(secret = "") }.getOrNull()
+            return opened(a)?.let { it == opened(b) } == true
         }
     }
 }
@@ -151,12 +199,24 @@ object SharedContact {
     }
 }
 
-/** Événement tel qu'il part dans Commun : iCalendar en clair, sans l'agenda, que le nom de l'objet donne déjà. */
+/** Événement tel qu'il part dans Commun : iCalendar, sans l'agenda, que le nom de l'objet donne déjà. Chiffré si l'agenda est protégé. */
 object SharedEvent {
+    private const val SEALED = "PIMSYNC-COMMUN-ENC1:"
+
+    fun seal(clear: String, key: ByteArray): String = SEALED + CalendarCrypto.encrypt(key, clear)
+
+    /** iCalendar en clair. Null si la clé manque ou est fausse, ou si un agenda protégé contient un événement en clair. */
+    fun open(payload: String, key: ByteArray?): String? = when {
+        payload.startsWith(SEALED) != (key != null) -> null
+        key == null -> payload
+        else -> runCatching { CalendarCrypto.decrypt(key, payload.removePrefix(SEALED)) }.getOrNull()
+    }
+
     fun project(payload: String, stampMillis: Long): String = ICalendarCodec.encode(ICalendarCodec.decodeOne(payload), stampMillis)
 
-    fun toPersonal(payload: String, calendarId: String, stampMillis: Long): String =
+    fun toPersonal(payload: String, calendarId: String, stampMillis: Long, key: ByteArray? = null): String =
         EventPayload.wrap(calendarId, ICalendarCodec.decodeOne(payload), null, stampMillis)
+            .let { clear -> if (key == null) clear else EventPayload.encryptClear(clear, key, same = true) }
 
     fun same(a: String, b: String): Boolean = content(a) == content(b)
 

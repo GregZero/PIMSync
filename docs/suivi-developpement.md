@@ -1,6 +1,6 @@
 # Suivi du développement PIMSync
 
-**Dernière mise à jour : 31 décembre 2026**
+**Dernière mise à jour : 1er janvier 2027**
 
 Ce document est la référence de l’avancement. Il est mis à jour à chaque livraison, avec le [journal des versions](../CHANGELOG.md).
 
@@ -43,6 +43,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - **31 décembre 2026** — Greg, APK 0.3.60 : la fiche d'appel n'arrive pas sur l'autre téléphone et disparaît dès sa création sur un contact PIMSync. Même échec en mode avion, sur un nouveau contact PIMSync et sur un contact local ; cela ne marche que sur un contact Google. Ni la synchro ni la déclaration du compte PIMSync ne sont en cause. De plus, la fiche ne contient qu'un numéro interne, l'image est dans l'appli Téléphone de Google ; elle ne peut pas être synchronisée. Le diagnostic de contact échouait (code de réponse partagé avec la restauration), corrigé.
 - **31 décembre 2026** — Greg, APK 0.3.60 : sa photo d'écran montre un contact PIMSync avec photo de profil, pseudo, relation et favori. Il s'agit sans doute du second téléphone (Greg ne l'a pas précisé, à confirmer). Déplacement d'un contact vers PIMSync essayé ensuite : « Ça a fonctionné ».
 - **31 décembre 2026** — Demande de Greg : masquer les comptes d'applications dans « Déplacer vers PIMSync », avec une option pour les afficher, à livrer dans la 0.4. Codé, à valider.
+- **1er janvier 2027** — Greg : l'application recrée un répertoire « PIMSync » dans celui qu'il a préparé. Corrigé, à valider : le sous-dossier s'appelle « data », et un bouton renomme les anciens.
 
 ## Décisions
 
@@ -54,6 +55,8 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - Écran principal : proposition A choisie le 11 décembre 2026 (accueil en tableau de bord + onglets Journal et Réglages ; outils de test rangés dans Réglages).
 - Export .vcf : tous les comptes par défaut (choix de Greg le 11 décembre 2026), ou PIMSync seul selon le réglage, en lecture seule.
 - Sauvegarde automatique (30 décembre 2026) : une archive datée par appareil, hors du dossier Syncthing, 5 gardées. Mot de passe facultatif ; sans lui, tout est en clair, agendas privés déverrouillés compris (choix de Greg). Une restauration écrit de nouvelles opérations et n'efface rien ; le contenu de la sauvegarde (automatique ou immédiate) et celui de l'export se règlent séparément (demande de Greg) ; les contacts d'autres comptes ne reviennent jamais dans leur compte, ils sont copiés dans PIMSync si l'utilisateur les coche.
+- Réglages (1er janvier 2027, demandes de Greg) : 5 lignes ouvrant chacune sa fenêtre ; imports et exports ensemble, seulement dans Réglages ; activation et gestion des agendas dans les onglets.
+- Dossier choisi (1er janvier 2027) : les fichiers vont dans un sous-dossier « data » (choix de Greg), annoncé avant le choix du dossier (demande de Greg). L'ancien sous-dossier reste lu ; le ranger est toujours une action de l'utilisateur, car une version antérieure ne verrait plus les données.
 - Branche de développement : `feature/claude-dev`.
 
 ## Feuille de route
@@ -95,7 +98,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - **Commun** : un second partage Syncthing, distinct et hors de Personnel, choisi à part dans PIMSync, où chacun publie une copie tenue à jour des contacts et des agendas qu'il partage.
 - **Lecture seule par défaut** : PIMSync ignore toute opération qui ne vient ni du propriétaire ni d'une personne ayant le mot de passe de modification. Le mode « lecture seule » actuel est un réglage local et n'y suffit pas.
 - **Mot de passe de modification** (principe validé par Greg le 30 décembre 2026) : un par agenda partagé, un par personne pour l'ensemble de ses contacts. Une paire de clés par élément protégé, clé privée chiffrée par le mot de passe, clé publique lisible par tous. Chaque opération est signée, et ceux qui n'ont pas le mot de passe peuvent quand même vérifier la signature. Les opérations non autorisées sont écartées avant le moteur.
-- **Mot de passe de lecture** (facultatif) : le chiffrement des agendas privés, étendu aux contacts. Utile surtout avec Google Drive.
+- **Mot de passe de lecture** : pour un agenda protégé, c'est son propre mot de passe, et un réglage dit s'il permet aussi de modifier (choix de Greg le 1er janvier 2027). Pour les contacts : pas fait, utile surtout avec Google Drive.
 - **Ne plus partager** : retire l'élément à la prochaine synchro des autres ; l'historique du dossier et les copies déjà faites restent.
 - **Doublons** : contact reconnu au numéro ou à l'e-mail, une seule fiche affichée (la sienne d'abord), sans fusion.
 - **Un fichier illisible dans Commun ne doit pas bloquer la synchro de Personnel** (aujourd'hui, un fichier incomplet arrête tout le journal).
@@ -105,10 +108,12 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 
 Dans le code (0.4) :
 
-- Journal de Commun : `PIMSync-Commun/devices/c-<hasard>/operations`. Chaque opération porte une signature ECDSA P-256 et les opérations de Personnel dont elle vient (`proof.sources`). Un appareil qui ne les a pas encore reçues attend au lieu de republier une version ancienne.
+- Journal de Commun : `data/devices/c-<hasard>/operations` dans le dossier choisi. Chaque opération porte une signature ECDSA P-256 et les opérations de Personnel dont elle vient (`proof.sources`). Un appareil qui ne les a pas encore reçues attend au lieu de republier une version ancienne.
 - Personnel garde l'identité (`pimsync-commun-identity`, avec la clé privée) et les cases cochées (`pimsync-share-*`) : tous les appareils d'une personne signent pareil.
 - Un proche qui a le mot de passe peut ajouter, modifier et supprimer des événements, et modifier des contacts, mais pas retirer un contact du partage.
-- Mot de passe de lecture : pas dans la 0.4, prévu avec Google Drive.
+- Agenda protégé (`SharedCalendar.isPrivate`) : publié avec le sel et le témoin de Personnel ; nom, couleur et événements chiffrés avec la même clé. S'il est modifiable, la clé privée de modification est chiffrée avec cette clé (`EditLock.usesReadKey`). Un appareil du propriétaire sans le mot de passe ne publie rien.
+- La case cochée retient si l'agenda était protégé (`ShareMark.protected`). Si cela ne correspond plus, l'agenda n'est plus partagé : rien de protégé ne part en clair sans un nouvel accord.
+- Limites : qui connaît le mot de passe garde ce qu'il a déjà lu ; le nombre d'événements et l'heure des modifications restent visibles ; un mot de passe court peut être deviné par quelqu'un qui a le dossier.
 
 ## Questions ouvertes
 

@@ -15,10 +15,11 @@ import fr.pimsync.engine.VersionVector
  * Chaque publication cite les opérations de Personnel dont elle vient. Un appareil qui ne les a pas encore reçues est en
  * retard sur un autre appareil du même utilisateur : il attend, sinon il republierait une ancienne version.
  * [force] : ne pas attendre (Personnel recréé, opérations citées perdues pour de bon).
+ * [calendarKey] : clé d'un agenda protégé, si son mot de passe a été saisi sur ce téléphone.
  */
 class SharedPublisher(
     private val personal: PimSyncEngine, private val journal: SharedJournal, private val engine: PimSyncEngine,
-    private val identity: SharedIdentity, private val force: Boolean = false
+    private val identity: SharedIdentity, private val force: Boolean = false, private val calendarKey: (CalendarDef) -> ByteArray? = { null }
 ) {
     private val owner = identity.owner
     private val objects: Map<String, ObjectInspection> = personal.inspectAll().associateBy { it.objectId }
@@ -36,6 +37,8 @@ class SharedPublisher(
         fun project(operation: Operation, history: List<Operation>): String
         fun same(a: String, b: String): Boolean
         fun merge(personal: Operation?, history: List<Operation>, received: Operation): String
+        /** Faux : modification reçue inutilisable, à remplacer par la version du propriétaire. */
+        fun readable(received: String): Boolean = true
     }
 
     private val contacts = object : Form {
@@ -46,11 +49,21 @@ class SharedPublisher(
             SharedContact.merge(personal?.let { ContactPayload.read(it, history) }, VCardCodec.decode(received.payload.orEmpty()), identity.notes))
     }
 
-    private fun events(calendarId: String) = object : Form {
-        override fun project(operation: Operation, history: List<Operation>) = SharedEvent.project(operation.payload.orEmpty(), operation.createdAtMillis)
-        override fun same(a: String, b: String) = SharedEvent.same(a, b)
+    /** [key] : clé de l'agenda s'il est protégé ; rien n'en sort alors en clair, même un événement pas encore chiffré dans Personnel. */
+    private fun events(calendarId: String, key: ByteArray?) = object : Form {
+        override fun project(operation: Operation, history: List<Operation>): String {
+            val payload = operation.payload.orEmpty()
+            if (key == null) return SharedEvent.project(payload, operation.createdAtMillis)
+            val clear = checkNotNull(EventPayload.decryptToClear(payload, key)) { "Événement chiffré avec un autre mot de passe" }
+            return SharedEvent.seal(SharedEvent.project(clear, operation.createdAtMillis), key)
+        }
+        override fun same(a: String, b: String): Boolean {
+            if (key == null) return SharedEvent.same(a, b)
+            return SharedEvent.same(SharedEvent.open(a, key) ?: return false, SharedEvent.open(b, key) ?: return false)
+        }
         override fun merge(personal: Operation?, history: List<Operation>, received: Operation) =
-            SharedEvent.toPersonal(received.payload.orEmpty(), calendarId, received.createdAtMillis)
+            SharedEvent.toPersonal(SharedEvent.open(received.payload.orEmpty(), key).orEmpty(), calendarId, received.createdAtMillis, key)
+        override fun readable(received: String) = SharedEvent.open(received, key)?.let { runCatching { ICalendarCodec.decodeOne(it) }.isSuccess } == true
     }
 
     /** D'abord les contacts, avec l'ancien mot de passe : la fiche de la personne, qui peut le changer, passe en dernier. */
@@ -75,27 +88,31 @@ class SharedPublisher(
             val definition = objects[personalId]
             val def = CalendarDefs.current(personalId, definition)
             val settings = ShareMark.of(mark)
-            // Un agenda privé a ses événements chiffrés : le partager demanderait de les publier en clair.
-            val shared = settings.shared && def != null && !def.isPrivate
+            val shared = def != null && settings.covers(def)
+            val key = if (shared && def!!.isPrivate) calendarKey(def) else null
+            // Mot de passe pas encore saisi ici : un autre appareil s'en charge, rien ne change dans Commun.
+            if (key == null && settings.shared && def?.isPrivate == true) continue
             val sharedId = SharedIds.calendar(owner, personalId)
-            val form = events(personalId)
+            val form = events(personalId, key)
             val eventIds = LinkedHashMap<String, String>()
-            if (shared) objects.values.filter { it.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX) && calendarsOf(it).contains(personalId) }
+            if (shared) objects.values.filter { it.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX) && calendarsOf(it, encrypted = key != null).contains(personalId) }
                 .forEach { eventIds[SharedIds.event(sharedId, it.objectId)] = it.objectId }
             val inside = eventIds.keys.toSet()
             journal.ids(SharedIds.EVENT).filter { SharedIds.calendarOf(it) == sharedId && it !in inside }.forEach { eventIds[it] = SharedIds.personalEvent(it) }
             for ((eventId, personalEvent) in eventIds) {
+                // Chiffré avec un ancien mot de passe : laissé tel quel, sans bloquer les autres.
+                if (key != null && eventId in inside && CalendarProtection.payloads(objects.getValue(personalEvent)).any { EventPayload.decryptToClear(it, key) == null }) continue
                 val created = shared && objects[personalEvent] == null && journal.history(eventId).none(SharedHeads::byOwner)
                 exchange(personalEvent, eventId, eventId in inside || created, listOfNotNull(mark, definition), form)
             }
-            publish(sharedId, if (shared) SharedCalendar.encode(def!!, settings.lock) else null, sources(mark, definition)) { a, b -> a == b }
+            publish(sharedId, if (shared) SharedCalendar.encode(def!!, settings.lock, key) else null, sources(mark, definition)) { a, b -> SharedCalendar.same(a, b, key) }
         }
         retire(SharedIds.CALENDAR, SharedIds.EVENT)
     }
 
     /** Agendas cités par les versions actuelles d'un événement ; vide s'il est supprimé ou illisible. */
-    private fun calendarsOf(inspection: ObjectInspection): Set<String> = CalendarProtection.payloads(inspection)
-        .filterNot(EventPayload::isEncrypted).map(EventPayload::calendarOf).toSet()
+    private fun calendarsOf(inspection: ObjectInspection, encrypted: Boolean): Set<String> = CalendarProtection.payloads(inspection)
+        .filter { encrypted || !EventPayload.isEncrypted(it) }.map(EventPayload::calendarOf).toSet()
 
     private fun sources(vararg inspections: ObjectInspection?): List<String> =
         inspections.filterNotNull().flatMap { Ancestry.heads(it.history) }.map { it.operationId }
@@ -110,6 +127,7 @@ class SharedPublisher(
         for (edit in pending) {
             val state = current.state
             if (state is ObjectState.Deleted) break
+            if (edit.kind == OperationKind.UPSERT && !form.readable(edit.payload.orEmpty())) continue
             val operation = (state as? ObjectState.Current)?.operation
             val before = Ancestry.heads(owned.filter { edit.version.strictlyDominates(it.version) })
             val published = SharedHeads.shown(before)?.payload

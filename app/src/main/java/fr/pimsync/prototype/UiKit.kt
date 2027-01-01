@@ -144,11 +144,32 @@ object UiKit {
         addView(text("›", 24f, MUTED))
     }
 
+    /** Plusieurs lignes dans une même carte, séparées par un trait. */
+    fun Context.group(vararg rows: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(CARD, 14, BORDER)
+        clipToOutline = true
+        setPadding(dp(1), dp(1), dp(1), dp(1))
+        rows.forEachIndexed { index, row ->
+            if (index > 0) addView(View(context).apply { setBackgroundColor(BORDER) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { leftMargin = dp(16) })
+            if (row.isClickable) row.background = rowRipple()
+            addView(row, matchWidth())
+        }
+    }
+
+    /** Ligne toujours visible, mais grisée quand elle ne sert pas encore. */
+    fun <T : View> T.activeIf(active: Boolean): T = apply {
+        if (active) return@apply
+        alpha = 0.4f
+        fun off(view: View) { view.isEnabled = false; (view as? ViewGroup)?.let { for (i in 0 until it.childCount) off(it.getChildAt(i)) } }
+        off(this)
+    }
+
     /** « primary:Sync/PIMSync » → « Sync/PIMSync ». */
     fun folderName(tree: Uri): String = tree.lastPathSegment?.substringAfter(':')?.ifBlank { null } ?: "Racine du stockage"
 
     /** [submit] renvoie un message d'erreur (le formulaire reste ouvert, la saisie est gardée) ou null. */
-    fun form(activity: Activity, title: String, message: String?, action: String, vararg fields: EditText, submit: () -> String?) = with(activity) {
+    fun form(activity: Activity, title: String, message: String?, action: String, vararg fields: EditText, submit: () -> String?): AlertDialog = with(activity) {
         val error = text("", 14f, DANGER).apply { visibility = View.GONE; setPadding(0, dp(8), 0, 0) }
         val dialog = AlertDialog.Builder(this)
             .setTitle(title)
@@ -166,5 +187,6 @@ object UiKit {
             val problem = submit()
             if (problem == null) dialog.dismiss() else { error.text = problem; error.visibility = View.VISIBLE }
         }
+        dialog
     }
 }

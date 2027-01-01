@@ -18,6 +18,7 @@ object CommonFolder {
     private const val PREFERENCE_DEVICE = "commun_device_id"
     private const val PREFERENCE_REPUBLISH = "commun_republish"
     private const val KEY_PREFIX = "commun_edit_"
+    private const val READ_PREFIX = "commun_read_"
     const val PREFERENCE_CONTACTS_RESULT = "commun_contacts_result"
     const val PREFERENCE_CALENDARS_RESULT = "commun_calendars_result"
     const val PREFERENCE_HIDDEN = "commun_hidden_names"
@@ -34,9 +35,13 @@ object CommonFolder {
             return "Ce dossier touche à ton dossier Personnel : tes proches recevraient tout. Choisis un dossier à part."
         val root = DocumentFile.fromTreeUri(context, chosen)
         if (root == null || !root.canRead() || !root.canWrite()) return "Ce dossier n’est pas accessible en lecture et écriture."
-        if (root.findFile(SafOperationStore.PERSONAL) != null) return "Ce dossier contient déjà un journal Personnel. Choisis un autre dossier pour Commun."
+        if (SafOperationStore(context, root, "", SafOperationStore.COMMON).holdsOtherKind()) return "Ce dossier contient déjà un journal Personnel. Choisis un autre dossier pour Commun."
         return null
     }
+
+    /** Journal de Commun de ce téléphone, ou null si aucun dossier n'est choisi. */
+    fun files(context: Context): SafOperationStore? = tree(context)?.let { DocumentFile.fromTreeUri(context, it) }
+        ?.let { SafOperationStore(context, it, deviceId(context), SafOperationStore.COMMON) }
 
     fun overlaps(a: Uri, b: Uri): Boolean {
         if (a.authority != b.authority) return false
@@ -56,7 +61,7 @@ object CommonFolder {
     fun forget(context: Context) {
         prefs(context).edit().apply {
             listOf(PREFERENCE_TREE, PREFERENCE_CONTACTS_RESULT, PREFERENCE_CALENDARS_RESULT, PREFERENCE_HIDDEN).forEach(::remove)
-            prefs(context).all.keys.filter { it.startsWith(PREFERENCE_WAITING) || it.startsWith(KEY_PREFIX) }.forEach(::remove)
+            prefs(context).all.keys.filter { it.startsWith(PREFERENCE_WAITING) || it.startsWith(KEY_PREFIX) || it.startsWith(READ_PREFIX) }.forEach(::remove)
         }.apply()
         if (android.os.Build.VERSION.SDK_INT >= 22) AccountManager.get(context).removeAccountExplicitly(PimSyncAccount.common())
     }
@@ -83,6 +88,17 @@ object CommonFolder {
 
     fun saveEditKey(context: Context, keys: SharedKeys.Pair) =
         prefs(context).edit().putString(KEY_PREFIX + SharedKeys.ownerId(keys.publicKey), keys.privateKey).apply()
+
+    /** Clé d'un agenda protégé reçu. Null si son mot de passe n'a pas été saisi ici, ou s'il a changé depuis. */
+    fun readKey(context: Context, calendar: SharedCalendar): ByteArray? = prefs(context).getString(READ_PREFIX + calendar.id, null)
+        ?.let { runCatching { CalendarCrypto.keyFromText(it) }.getOrNull() }?.takeIf(calendar::accepts)
+
+    fun saveReadKey(context: Context, calendar: SharedCalendar, key: ByteArray) =
+        prefs(context).edit().putString(READ_PREFIX + calendar.id, CalendarCrypto.keyToText(key)).apply()
+
+    fun editKey(context: Context, calendar: SharedCalendar): SharedKeys.Pair? = calendar.lock?.let { lock ->
+        if (calendar.isPrivate) readKey(context, calendar)?.let { SharedKeys.unlockWith(lock, it) } else editKey(context, lock)
+    }
 
     // --- Lecture du dossier ---
 
@@ -148,12 +164,14 @@ object CommonFolder {
         if (publisher?.hasMember() == false) publisher.member()
         publisher?.calendars()
         val shown = received.show()
-        report(context, PREFERENCE_CALENDARS_RESULT, "$shown agenda(s) reçu(s)", session, publisher)
+        val locked = session.inbox.calendars.size - shown
+        report(context, PREFERENCE_CALENDARS_RESULT, "$shown agenda(s) reçu(s)" + if (locked == 0) "" else ", $locked protégé(s) à ouvrir avec leur mot de passe", session, publisher)
         (publisher?.imported ?: 0) > 0
     }
 
     private fun publisher(context: Context, personal: PimSyncEngine, session: Session) = session.identity?.let {
-        SharedPublisher(personal, session.journal, session.engine, it, force = System.currentTimeMillis() < prefs(context).getLong(PREFERENCE_REPUBLISH, 0L))
+        SharedPublisher(personal, session.journal, session.engine, it, force = System.currentTimeMillis() < prefs(context).getLong(PREFERENCE_REPUBLISH, 0L),
+            calendarKey = { def -> CalendarSettings.key(context, def) })
     }
 
     private fun guarded(context: Context, result: String, work: () -> Boolean?): Boolean = try {

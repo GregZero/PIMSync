@@ -77,6 +77,12 @@ object SharedKeys {
         return EditLock(pair.publicKey, salt, CalendarCrypto.encrypt(CalendarCrypto.deriveKey(password, salt, EDIT_ITERATIONS), pair.privateKey))
     }
 
+    /** Pour un agenda protégé : son propre mot de passe, donc sa clé de lecture, ouvre aussi la clé de modification. */
+    fun lockWith(readKey: ByteArray): EditLock = generate().let { EditLock(it.publicKey, "", CalendarCrypto.encrypt(readKey, it.privateKey)) }
+
+    fun unlockWith(lock: EditLock, readKey: ByteArray): Pair? =
+        if (!lock.usesReadKey) null else runCatching { Pair(lock.publicKey, CalendarCrypto.decrypt(readKey, lock.sealed)) }.getOrNull()
+
     /** Clé de modification, ou null si le mot de passe est faux. */
     fun unlock(lock: EditLock, password: String): Pair? = runCatching {
         Pair(lock.publicKey, CalendarCrypto.decrypt(CalendarCrypto.deriveKey(password, lock.salt, EDIT_ITERATIONS), lock.sealed))
@@ -85,6 +91,9 @@ object SharedKeys {
 
 /** Droit de modifier, donné par mot de passe : tout le monde voit ce verrou, seul le mot de passe ouvre la clé qui signe. */
 data class EditLock(val publicKey: String, val salt: String, val sealed: String) {
+    /** Ouvert par le mot de passe de l'agenda protégé, et non par un mot de passe à part. */
+    val usesReadKey: Boolean get() = salt.isEmpty()
+
     fun toJson() = org.json.JSONObject().apply { put("key", publicKey); put("salt", salt); put("sealed", sealed) }
 
     companion object {

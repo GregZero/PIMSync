@@ -29,12 +29,14 @@ class SharingTest {
         val personal = Folder()
         val common = Folder()
         val engine = PimSyncEngine(personal, id)
+        /** Clé des agendas protégés, si leur mot de passe a été saisi sur ce téléphone. */
+        var key: ByteArray? = null
         fun identity() = SharedIdentity.read(engine)
         fun journal() = SharedJournal(common)
         fun inbox() = SharedInbox(journal(), identity())
         fun publish(force: Boolean = false): SharedPublisher {
             val journal = journal()
-            return SharedPublisher(engine, journal, PimSyncEngine(journal, "c-$id"), identity()!!, force).apply { contacts(); calendars() }
+            return SharedPublisher(engine, journal, PimSyncEngine(journal, "c-$id"), identity()!!, force) { def -> key?.takeIf { CalendarCrypto.matches(it, def.check) } }.apply { contacts(); calendars() }
         }
         fun card(name: String, phone: String = "0612345678", note: String = "secret") = PimContactCard(name, listOf(phone), emptyList(),
             typedPhones = listOf(PimLabeledValue(phone, "mobile", primary = 2)), notes = listOf(note), categories = listOf("Clients"), starred = true)
@@ -229,9 +231,88 @@ class SharingTest {
         a1.event("e2", CalendarDefs.DEFAULT_ID, "Médecin"); settle()
         assertTrue(bob.titles().isEmpty())
         a1.event("e3", family, "Cinéma"); settle()
-        // Rendu privé : on ne partage plus rien, plutôt que de publier en clair.
-        a1.engine.upsert(family, CalendarDefs.encode(CalendarProtection.withPassword(CalendarDef(family, "Famille", 1), "x").first)); settle()
-        assertTrue(bob.titles().isEmpty() && bob.inbox().calendars.isEmpty())
+    }
+
+    // --- Agenda protégé par mot de passe ---
+
+    private val familyDef = CalendarDef(family, "Famille", 1)
+    private fun definition(phone: Phone) = CalendarDefs.current(family, phone.engine.inspect(family))!!
+    private fun Phone.sealed(id: String, title: String) = engine.upsert(PimSyncCalendar.EVENT_PREFIX + id, EventPayload.wrap(family, event(title), key))
+    private fun Phone.calendar() = inbox().calendars.values.single()
+    /** Ce que voit un proche avec [key] ; null si l'agenda ne s'ouvre pas. */
+    private fun Phone.opened(key: ByteArray): Set<String>? = calendar().open(key)?.let { inbox().events().values.map { ICalendarCodec.decodeOne(SharedEvent.open(it.payload!!, key)!!).master.title }.toSet() }
+    private fun Phone.mine(key: ByteArray) = engine.inspectAll().filter { it.objectId.startsWith(PimSyncCalendar.EVENT_PREFIX) }.mapNotNull { (it.state as? ObjectState.Current)?.operation?.payload }
+        .map { assertTrue(EventPayload.isEncrypted(it)); ICalendarCodec.decodeOne(EventPayload.decryptToClear(it, key)!!).master.title }.toSet()
+    private fun neverClear(vararg words: String) = assertFalse(bob.common.files.values.any { operation -> words.any { it in operation.payload.orEmpty() } })
+
+    private fun shareProtected(editable: Boolean): ByteArray {
+        identity()
+        val (def, key) = CalendarProtection.withPassword(familyDef, "famille12")
+        a1.key = key
+        a1.engine.upsert(family, CalendarDefs.encode(def))
+        a1.sealed("e1", "Repas")
+        a1.engine.upsert(ShareMark.id(family), ShareMark(true, if (editable) SharedKeys.lockWith(key) else null, protected = true).encode()); settle()
+        return key
+    }
+
+    @Test
+    fun `a protected calendar is shared encrypted, and its password opens it`() {
+        val key = shareProtected(editable = false)
+        // Un événement pas encore chiffré dans Personnel part chiffré quand même.
+        a1.event("e2", family, "Cinéma"); settle()
+        neverClear("Famille", "Repas", "Cinéma")
+        assertEquals(SharedCalendar.HIDDEN_NAME, bob.calendar().name)
+        assertEquals("Famille", bob.calendar().open(CalendarCrypto.deriveKey("famille12", bob.calendar().salt))!!.name)
+        assertNull(bob.opened(CalendarCrypto.deriveKey("autre", bob.calendar().salt)))
+        assertEquals(setOf("Repas", "Cinéma"), bob.opened(key))
+        // Lecture seule : le mot de passe ne donne aucune clé de modification.
+        assertNull(bob.calendar().lock)
+        quiet()
+        // Un appareil sans le mot de passe ne publie rien et ne retire rien ; une fois saisi, il ne change rien non plus.
+        assertNull(a2.key); a2.key = key; quiet()
+        a1.key = null
+        a1.engine.upsert(ShareMark.id(family), ShareMark(false).encode()); settle()
+        assertTrue(bob.inbox().calendars.isEmpty() && bob.inbox().events().isEmpty())
+    }
+
+    @Test
+    fun `the same password also allows changes when the owner says so`() {
+        val key = shareProtected(editable = true)
+        a2.key = key
+        assertNull(SharedKeys.unlockWith(bob.calendar().lock!!, CalendarCrypto.deriveKey("autre", bob.calendar().salt)))
+        val edit = SharedKeys.unlockWith(bob.calendar().lock!!, key)!!
+        fun write(payload: String) { val journal = bob.journal()
+            journal.signing(edit) { PimSyncEngine(journal, "c-bob").upsert(SharedIds.newEvent(SharedInbox(journal, null).calendars.keys.single()), payload) } }
+        write(SharedEvent.seal(ICalendarCodec.encode(event("Anniversaire")), key)); settle()
+        for (phone in listOf(a1, a2)) assertEquals(setOf("Repas", "Anniversaire"), phone.mine(key))
+        assertEquals(setOf("Repas", "Anniversaire"), bob.opened(key))
+        neverClear("Anniversaire"); quiet()
+        // Modification illisible : ignorée, sans bloquer le reste.
+        write("n’importe quoi"); a1.sealed("e3", "Cinéma"); settle()
+        assertEquals(setOf("Repas", "Anniversaire", "Cinéma"), a2.mine(key)); quiet()
+        // Retour en lecture seule : l'ancienne clé de modification ne vaut plus rien.
+        a1.engine.upsert(ShareMark.id(family), ShareMark(true, protected = true).encode()); settle()
+        write(SharedEvent.seal(ICalendarCodec.encode(event("Intrus")), key)); settle()
+        assertFalse("Intrus" in a1.mine(key)); assertFalse("Intrus" in bob.opened(key)!!)
+    }
+
+    @Test
+    fun `adding a password keeps the calendar shared, removing it stops the sharing`() {
+        shareCalendar(SharedKeys.lock("ancien12"))
+        assertTrue(runCatching { CalendarProtection.protect(a1.engine, familyDef, "court") {} }.isFailure)
+        CalendarProtection.protect(a1.engine, familyDef, "famille12") { a1.key = it }; settle()
+        val key = a1.key!!
+        a1.event("e3", family, "Cinéma"); settle()
+        assertEquals(setOf("Repas", "Cinéma"), bob.opened(key)); neverClear("Cinéma")
+        // La modification était permise : elle le reste, avec le nouveau mot de passe seulement.
+        assertNotNull(SharedKeys.unlockWith(bob.calendar().lock!!, key)); assertNull(SharedKeys.unlock(bob.calendar().lock!!, "ancien12"))
+        a1.sealed("e4", "Secret"); settle()
+        CalendarProtection.unprotect(a1.engine, definition(a1), key); settle()
+        assertTrue(bob.inbox().calendars.isEmpty() && bob.inbox().events().isEmpty()); neverClear("Secret", "Cinéma")
+        // L'agenda a perdu son mot de passe, mais la case cochée avant arrive encore : rien ne part en clair.
+        a1.engine.upsert(ShareMark.id(family), ShareMark(true, protected = true).encode()); settle()
+        assertTrue(bob.inbox().calendars.isEmpty()); neverClear("Secret", "Cinéma")
+        quiet()
     }
 
     @Test

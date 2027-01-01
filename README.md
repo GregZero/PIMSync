@@ -40,7 +40,7 @@ Les tests guidés permettent de reprendre directement à l’étape « écran et
 5. Créez un code de session sur le premier téléphone et recopiez-le sur le second. Chaque session utilise un identifiant de note distinct ; aucun ancien journal n’est effacé.
 6. À la fin, touchez **Copier mon compte-rendu à coller dans le chat** sur chaque téléphone et collez les deux rapports dans la conversation. L’avancement et les résultats notés sont conservés localement sur chaque téléphone.
 
-Les opérations de chaque session restent des fichiers JSON immuables dans `PIMSync/devices/<identifiant>/operations/`. Un nouveau code de session isole l’essai sans supprimer ces fichiers ni les anciens marqueurs de suppression.
+Les opérations de chaque session restent des fichiers JSON immuables dans `data/devices/<identifiant>/operations/`, dans le dossier choisi. Un nouveau code de session isole l’essai sans supprimer ces fichiers ni les anciens marqueurs de suppression.
 
 Pour vérifier un conflit, créez d’abord une note de base et attendez qu’elle soit répliquée sur les deux appareils. Déconnectez temporairement les appareils de Syncthing-Fork, enregistrez un texte différent sur chacun, puis reconnectez-les. Après réplication, actualisez l’état sur l’un des téléphones : les deux versions doivent rester visibles. Une nouvelle note enregistrée après lecture du conflit le résout explicitement avec le texte saisi.
 
