@@ -4,7 +4,19 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Partager un agenda protégé par mot de passe (1er janvier 2027, à valider)
+## Partage réglé élément par élément (1er janvier 2027, à valider)
+
+Demandes de Greg.
+
+- **Contacts partagés** : la liste des contacts PIMSync, avec un petit bouton à 4 positions chacun : non partagé, lecture seule, modifiable, complet (modifiable, avec la note). « Sélectionner plusieurs contacts » affiche des coches, puis le même bouton règle d'un coup les contacts cochés.
+- Un seul mot de passe de modification pour tous les contacts « Modifiable » et « Complet ». Il est demandé la première fois et se règle dans la fenêtre « Contacts partagés ». Un contact en lecture seule ne se modifie pas, même avec ce mot de passe.
+- **Agendas partagés** : une sous-fenêtre, avec le même bouton à 3 positions. 🔒 signale un agenda avec mot de passe.
+- Ce que veut dire chaque bouton est expliqué dans « Aide et diagnostic ».
+- **Partages existants** : rien ne change tant qu'on n'y touche pas. L'interrupteur commun « Avec leurs notes » disparaît.
+- Tous les téléphones doivent avoir cette version : la 0.4.64 et les précédentes ignorent le réglage par contact.
+- Essayé avec des téléphones simulés. Pas encore essayé sur de vrais téléphones.
+
+## Partager un agenda protégé par mot de passe (1er janvier 2027, APK 0.4.64, à valider)
 
 Retour de Greg : il fallait retirer le mot de passe d'un agenda pour le partager. Son choix : un seul mot de passe, et un réglage pour la modification.
 
@@ -17,7 +29,7 @@ Retour de Greg : il fallait retirer le mot de passe d'un agenda pour le partager
 - Tous les téléphones, ceux des proches compris, doivent avoir cette version. La 0.4.62 affiche un agenda protégé vide et, sur un autre téléphone du propriétaire, le retire du partage à chaque synchro.
 - Essayé avec des téléphones simulés. Pas encore essayé sur de vrais téléphones.
 
-## Réglages réorganisés (1er janvier 2027, à valider)
+## Réglages réorganisés (1er janvier 2027, APK 0.4.64, à valider)
 
 Demandes de Greg.
 
@@ -27,7 +39,7 @@ Demandes de Greg.
 - L'activation des contacts et de l'agenda se fait dans leur onglet, par le bouton principal. Il propose d'abord le dossier Personnel s'il manque, et revient si le compte ou l'autorisation a été retiré dans Android.
 - « Gérer les agendas » n'est que dans l'onglet Agenda.
 
-## Sous-dossier « data » dans le dossier choisi (1er janvier 2027, à valider)
+## Sous-dossier « data » dans le dossier choisi (1er janvier 2027, APK 0.4.64, à valider)
 
 Retour de Greg sur les dossiers : il prépare un dossier « PIMSync », et l'application en recréait un à l'intérieur.
 

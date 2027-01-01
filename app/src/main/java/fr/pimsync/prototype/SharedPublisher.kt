@@ -39,14 +39,19 @@ class SharedPublisher(
         fun merge(personal: Operation?, history: List<Operation>, received: Operation): String
         /** Faux : modification reçue inutilisable, à remplacer par la version du propriétaire. */
         fun readable(received: String): Boolean = true
+        /** Rien à publier : même contenu et mêmes droits. */
+        fun published(wanted: String, current: String): Boolean = same(wanted, current)
+        fun restrict(payload: String): String = payload
     }
 
-    private val contacts = object : Form {
+    private fun contact(notes: Boolean, readOnly: Boolean) = object : Form {
         override fun project(operation: Operation, history: List<Operation>) =
-            VCardCodec.encode(SharedContact.project(ContactPayload.read(operation, history), identity.notes))
+            restrict(VCardCodec.encode(SharedContact.project(ContactPayload.read(operation, history), notes)))
         override fun same(a: String, b: String) = a == b || ContactPayload.same(VCardCodec.decode(a), VCardCodec.decode(b))
         override fun merge(personal: Operation?, history: List<Operation>, received: Operation) = VCardCodec.encode(
-            SharedContact.merge(personal?.let { ContactPayload.read(it, history) }, VCardCodec.decode(received.payload.orEmpty()), identity.notes))
+            SharedContact.merge(personal?.let { ContactPayload.read(it, history) }, VCardCodec.decode(received.payload.orEmpty()), notes))
+        override fun published(wanted: String, current: String) = SharedContact.isReadOnly(wanted) == SharedContact.isReadOnly(current) && same(wanted, current)
+        override fun restrict(payload: String) = SharedContact.restrict(payload, readOnly)
     }
 
     /** [key] : clé de l'agenda s'il est protégé ; rien n'en sort alors en clair, même un événement pas encore chiffré dans Personnel. */
@@ -71,7 +76,8 @@ class SharedPublisher(
         val shared = objects.values.filter { it.objectId.startsWith(SharedIds.SHARE) && PimSyncObjects.isContact(it.objectId.removePrefix(SharedIds.SHARE)) }
         for (mark in shared) {
             val personalId = mark.objectId.removePrefix(SharedIds.SHARE)
-            exchange(personalId, SharedIds.contact(owner, personalId), ShareMark.of(mark).shared, listOf(mark), contacts)
+            val settings = ShareMark.of(mark)
+            exchange(personalId, SharedIds.contact(owner, personalId), settings.shared, listOf(mark), contact(settings.notes ?: identity.notes, settings.editable == false))
         }
         member()
         retire(SharedIds.CONTACT)
@@ -154,9 +160,9 @@ class SharedPublisher(
             state is ObjectState.Current -> form.project(state.operation, current.history)
             // Conflit à régler : Commun garde ce qu'il montrait, mais la modification reçue est prise en compte.
             pending.isEmpty() -> return
-            else -> shown?.payload
+            else -> shown?.payload?.let(form::restrict)
         }
-        publish(sharedId, wanted, from, always = pending.isNotEmpty(), form::same)
+        publish(sharedId, wanted, from, always = pending.isNotEmpty(), form::published)
     }
 
     private fun isBehind(owned: List<Operation>) = !force && Ancestry.heads(owned).any { head -> head.proof!!.sources.any { it !in known } }

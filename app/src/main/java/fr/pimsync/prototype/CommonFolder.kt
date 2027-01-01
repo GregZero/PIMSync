@@ -130,14 +130,14 @@ object CommonFolder {
         var changed = false
         fun received() = session.inbox.contacts().mapValues { (id, operation) ->
             val member = session.inbox.members.getValue(SharedIds.ownerOf(id))
-            PimSyncContactsSyncAdapter.Received(operation, member.name, editKey(context, member.lock))
+            PimSyncContactsSyncAdapter.Received(operation, member.name, if (session.journal.isReadOnly(id)) null else editKey(context, member.lock))
         }
         adapter.uploadReceived(session.journal, session.engine, received()) { created ->
             // Contact créé par l'utilisateur dans le compte Commun : il devient le sien, et il est partagé.
             created.blobs.values.forEach(files::writeBlob)
             val id = PimSyncObjects.CONTACT_PREFIX + UUID.randomUUID()
             personal.upsert(id, VCardCodec.encode(created.card))
-            if (session.identity != null) personal.upsert(ShareMark.id(id), ShareMark(true).encode())
+            if (session.identity != null) personal.upsert(ShareMark.id(id), ShareMark(true, editable = false, notes = false).encode())
             changed = true
         }
         val publisher = publisher(context, personal, session)

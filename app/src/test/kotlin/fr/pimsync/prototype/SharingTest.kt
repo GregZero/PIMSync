@@ -160,6 +160,28 @@ class SharingTest {
     }
 
     @Test
+    fun `each contact has its own access and note`() {
+        val lock = SharedKeys.lock("mot de passe"); val key = SharedKeys.unlock(lock, "mot de passe")!!
+        identity(lock, notes = true)
+        fun mark(editable: Boolean?, notes: Boolean?) = a1.engine.upsert(ShareMark.id(CONTACT + "1"), ShareMark(true, editable = editable, notes = notes).encode())
+        fun notes() = bob.received().values.single().notes
+        a1.save("1", a1.card("Paul"))
+        // Coché avant ce réglage : rien ne change, puis le réglage est écrit tel quel.
+        mark(null, null); settle(); assertEquals(listOf("secret"), notes())
+        SharedContactsActivity.settle(a1.engine); settle()
+        assertEquals(listOf(true, true), ShareMark.of(a1.engine.inspect(ShareMark.id(CONTACT + "1"))).let { listOf(it.editable, it.notes) }); quiet()
+        // Lecture seule, sans note : même avec le mot de passe, la modification est refusée partout.
+        mark(false, false); settle(); assertTrue(notes().isEmpty()); quiet()
+        bob.edit(key, "0700000000"); settle()
+        assertEquals("0612345678", a1.contact("1")!!.phones.single()); assertEquals("0612345678", bob.received().values.single().phones.single())
+        // Modifiable : elle revient, et la note gardée chez moi ne bouge pas.
+        mark(true, false); settle(); bob.edit(key, "0711111111"); settle()
+        assertEquals("0711111111", a2.contact("1")!!.phones.single()); assertEquals(listOf("secret"), a2.contact("1")!!.notes); assertTrue(notes().isEmpty())
+        // De retour en lecture seule : ce qui a été reçu reste, sans conflit.
+        mark(false, true); settle(); assertEquals("0711111111", a1.contact("1")!!.phones.single()); assertEquals(listOf("secret"), notes()); quiet()
+    }
+
+    @Test
     fun `changing the password stops the former one and keeps earlier changes`() {
         val old = SharedKeys.lock("ancien mdp"); val key = SharedKeys.unlock(old, "ancien mdp")!!
         identity(old); a1.save("1", a1.card("Paul")); a1.share("1"); settle()

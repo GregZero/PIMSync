@@ -26,6 +26,7 @@ class SharedJournal(private val files: OperationStore) : OperationStore {
         val byOwner = signed.filter(SharedHeads::byOwner).groupBy { it.objectId }
         fun <T> current(id: String, read: (String) -> T): T? =
             byOwner[id]?.let(SharedHeads::shown)?.payload?.let { runCatching { read(it) }.getOrNull() }
+        val readOnly = HashMap<String, Boolean>()
         val contactLocks = HashMap<String, String?>()
         val calendarLocks = HashMap<String, String?>()
         val allowed = signed.filter { operation ->
@@ -34,7 +35,8 @@ class SharedJournal(private val files: OperationStore) : OperationStore {
             when {
                 SharedHeads.byOwner(operation) -> true
                 // Un proche peut corriger un contact, pas le retirer du partage.
-                id.startsWith(SharedIds.CONTACT) -> operation.kind == OperationKind.UPSERT && key ==
+                id.startsWith(SharedIds.CONTACT) -> operation.kind == OperationKind.UPSERT &&
+                    !readOnly.getOrPut(id) { current(id, SharedContact::isReadOnly) ?: false } && key ==
                     contactLocks.getOrPut(SharedIds.ownerOf(id)) { val owner = SharedIds.ownerOf(id); current(SharedIds.member(owner)) { SharedMember.decode(owner, it) }?.lock?.publicKey }
                 id.startsWith(SharedIds.EVENT) -> key ==
                     calendarLocks.getOrPut(SharedIds.calendarOf(id)) { val calendar = SharedIds.calendarOf(id); current(calendar) { SharedCalendar.decode(calendar, it) }?.lock?.publicKey }
@@ -47,6 +49,10 @@ class SharedJournal(private val files: OperationStore) : OperationStore {
 
     fun history(objectId: String): List<Operation> = histories[objectId].orEmpty()
     fun ids(prefix: String): List<String> = histories.keys.filter { it.startsWith(prefix) }
+
+    /** Le propriétaire de ce contact l'a mis en lecture seule, même pour ceux qui ont son mot de passe. */
+    fun isReadOnly(contactId: String): Boolean =
+        SharedHeads.shown(history(contactId).filter(SharedHeads::byOwner))?.payload?.let(SharedContact::isReadOnly) == true
 
     /** Écrit avec [keys] ce que [action] ajoute. [from] : voir [fr.pimsync.engine.OperationProof.sources]. */
     fun <T> signing(keys: SharedKeys.Pair, from: List<String> = emptyList(), action: () -> T): T {

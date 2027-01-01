@@ -40,6 +40,7 @@ import fr.pimsync.prototype.UiKit.primaryButton
 import fr.pimsync.prototype.UiKit.rounded
 import fr.pimsync.prototype.UiKit.secondaryButton
 import fr.pimsync.prototype.UiKit.sectionTitle
+import fr.pimsync.prototype.UiKit.stepLegend
 import fr.pimsync.prototype.UiKit.switchRow
 import fr.pimsync.prototype.UiKit.text
 import fr.pimsync.engine.JournalLock
@@ -497,6 +498,16 @@ class MainActivity : Activity() {
     }
 
     private fun LinearLayout.addDiagnostics() {
+        addView(sectionTitle("Boutons de partage"))
+        addView(card().apply {
+            val steps = UiKit.SHARE_STEPS
+            addView(stepLegend(
+                steps[0] to "personne d’autre que toi ne le voit.",
+                steps[1] to "tes proches le voient, sans la note s’il s’agit d’un contact.",
+                steps[2] to "tes proches le voient, et ceux qui ont le mot de passe peuvent le changer.",
+                steps[3] to "modifiable, avec la note. Pour les contacts seulement."))
+            addView(text("🔒 Agenda avec mot de passe : seuls ceux à qui tu donnes ce mot de passe le voient.", 13f, UiKit.MUTED))
+        }, UiKit.matchWidth())
         addView(secondaryButton("Vérifier si Android autorise l’écriture dans PIMSync") { diagnoseWritableAccount() }, UiKit.matchWidth(dp(4)))
         addView(secondaryButton("Voir comment Android range un contact") { inspectContact() }, UiKit.matchWidth(dp(8)))
         addView(secondaryButton("Créer un contact fictif dans le journal partagé") { createPimSyncTestContact() }, UiKit.matchWidth(dp(8)))

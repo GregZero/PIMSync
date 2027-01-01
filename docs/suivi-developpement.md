@@ -113,6 +113,7 @@ Dans le code (0.4) :
 - Un proche qui a le mot de passe peut ajouter, modifier et supprimer des événements, et modifier des contacts, mais pas retirer un contact du partage.
 - Agenda protégé (`SharedCalendar.isPrivate`) : publié avec le sel et le témoin de Personnel ; nom, couleur et événements chiffrés avec la même clé. S'il est modifiable, la clé privée de modification est chiffrée avec cette clé (`EditLock.usesReadKey`). Un appareil du propriétaire sans le mot de passe ne publie rien.
 - La case cochée retient si l'agenda était protégé (`ShareMark.protected`). Si cela ne correspond plus, l'agenda n'est plus partagé : rien de protégé ne part en clair sans un nouvel accord.
+- Droit par contact : la case (`ShareMark.editable`, `ShareMark.notes`) est dans Personnel ; un contact en lecture seule porte la ligne `X-PIMSYNC-READONLY:1`, signée par le propriétaire, et `SharedJournal` refuse alors les modifications des proches. Le mot de passe reste un par personne.
 - Limites : qui connaît le mot de passe garde ce qu'il a déjà lu ; le nombre d'événements et l'heure des modifications restent visibles ; un mot de passe court peut être deviné par quelqu'un qui a le dossier.
 
 ## Questions ouvertes

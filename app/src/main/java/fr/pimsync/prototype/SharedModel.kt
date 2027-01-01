@@ -82,12 +82,17 @@ data class SharedIdentity(
  * Case « Partager » d'un contact ou d'un agenda. [lock] : mot de passe de modification, pour un agenda.
  * [protected] : l'agenda avait un mot de passe quand la case a été cochée. S'il ne l'a plus, la case ne vaut plus :
  * un contenu protégé ne doit jamais partir en clair sans un nouvel accord.
+ * [editable], [notes] : réglages d'un contact. Null (case cochée avant la 0.4.65) : ceux de [SharedIdentity] s'appliquent.
  */
-data class ShareMark(val shared: Boolean, val lock: EditLock? = null, val protected: Boolean = false) {
+data class ShareMark(
+    val shared: Boolean, val lock: EditLock? = null, val protected: Boolean = false, val editable: Boolean? = null, val notes: Boolean? = null
+) {
     fun encode(): String = JSONObject().apply {
         put("shared", shared)
         lock?.let { put("lock", it.toJson()) }
         if (protected) put("protected", true)
+        editable?.let { put("editable", it) }
+        notes?.let { put("notes", it) }
     }.toString()
 
     /** Partage valable pour l'état actuel de l'agenda. */
@@ -104,9 +109,13 @@ data class ShareMark(val shared: Boolean, val lock: EditLock? = null, val protec
                 else -> emptyList()
             }
             val marks = heads.map { head -> runCatching { JSONObject(head.payload.orEmpty()) }.getOrNull()
-                ?.let { ShareMark(it.optBoolean("shared"), runCatching { EditLock.from(it.optJSONObject("lock")) }.getOrNull(), it.optBoolean("protected")) } ?: ShareMark(false) }
+                ?.let { ShareMark(it.optBoolean("shared"), runCatching { EditLock.from(it.optJSONObject("lock")) }.getOrNull(), it.optBoolean("protected"),
+                    if (it.has("editable")) it.optBoolean("editable") else null, if (it.has("notes")) it.optBoolean("notes") else null) } ?: ShareMark(false) }
+            // Deux appareils en désaccord : le réglage le plus prudent.
+            fun both(values: List<Boolean?>) = if (false in values) false else values.firstOrNull()
             val agreed = marks.isNotEmpty() && marks.all { it.shared } && marks.map { it.protected }.distinct().size == 1
-            return ShareMark(agreed, marks.firstOrNull()?.lock, marks.firstOrNull()?.protected == true)
+            return ShareMark(agreed, marks.firstOrNull()?.lock, marks.firstOrNull()?.protected == true,
+                both(marks.map { it.editable }), both(marks.map { it.notes }))
         }
     }
 }
@@ -171,6 +180,14 @@ data class SharedCalendar(
 
 /** Fiche telle qu'elle part dans Commun, et retour d'une modification faite par un proche. */
 object SharedContact {
+    private const val READ_ONLY = "X-PIMSYNC-READONLY:1"
+
+    /** Ligne ajoutée par le propriétaire : même avec son mot de passe, ce contact ne se modifie pas. */
+    fun restrict(payload: String, readOnly: Boolean): String =
+        if (!readOnly || isReadOnly(payload)) payload else payload.replaceFirst("END:VCARD", "$READ_ONLY\r\nEND:VCARD")
+
+    fun isReadOnly(payload: String): Boolean = payload.lineSequence().any { it.trimEnd('\r') == READ_ONLY }
+
     /**
      * Ne partent pas : note (sauf choix contraire), libellés, favori, numéro par défaut, messagerie directe, et les
      * données propres à une application (fiche d'appel comprise).
