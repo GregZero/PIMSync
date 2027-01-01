@@ -15,13 +15,13 @@ import android.widget.Toast
  */
 class ContactImportUi(private val context: Context) {
     data class SourceContact(val rawContactId: Long, val name: String)
-    data class SourceAccount(val name: String?, val type: String?, val contacts: List<SourceContact>) {
+    data class SourceAccount(val name: String?, val type: String?, val contacts: List<SourceContact>, val isApp: Boolean = false) {
         val label: String
             get() = when {
                 type == null -> "Téléphone"
+                AppAccounts.nameOf(type) != null -> AppAccounts.nameOf(type)!!
                 type.contains("sim", ignoreCase = true) -> "Carte SIM" + (name?.let { " ($it)" } ?: "")
                 type == "com.google" -> "Google — $name"
-                type.contains("whatsapp", ignoreCase = true) -> "WhatsApp"
                 else -> "${name ?: type} ($type)"
             }
 
@@ -29,6 +29,7 @@ class ContactImportUi(private val context: Context) {
         val shortLabel: String
             get() = when {
                 type == null -> "Téléphone"
+                AppAccounts.nameOf(type) != null -> AppAccounts.nameOf(type)!!
                 type.contains("sim", ignoreCase = true) -> "SIM"
                 type == "com.google" -> "Google" + (name?.substringBefore('@')?.let { " ($it)" } ?: "")
                 else -> name ?: type
@@ -56,8 +57,8 @@ class ContactImportUi(private val context: Context) {
                 ContactsContract.RawContacts.DISPLAY_NAME_PRIMARY
             ),
             "${ContactsContract.RawContacts.DELETED} = 0 AND (${ContactsContract.RawContacts.ACCOUNT_TYPE} IS NULL OR " +
-                "${ContactsContract.RawContacts.ACCOUNT_TYPE} != ?)",
-            arrayOf(PimSyncAccount.ACCOUNT_TYPE),
+                "${ContactsContract.RawContacts.ACCOUNT_TYPE} NOT IN (?, ?))",
+            arrayOf(PimSyncAccount.ACCOUNT_TYPE, PimSyncAccount.COMMON_TYPE),
             null
         )?.use { cursor ->
             while (cursor.moveToNext()) {
@@ -65,12 +66,27 @@ class ContactImportUi(private val context: Context) {
                 rows += Triple(cursor.getString(1), cursor.getString(2), SourceContact(cursor.getLong(0), name))
             }
         }
+        val privateTypes = privateMimeTypes()
         return rows.groupBy { it.first to it.second }
             .map { (account, contacts) ->
-                SourceAccount(account.first, account.second, contacts.map { it.third }.sortedBy { it.name.lowercase() })
+                SourceAccount(
+                    account.first, account.second, contacts.map { it.third }.sortedBy { it.name.lowercase() },
+                    AppAccounts.isApp(account.second, privateTypes[account.second].orEmpty())
+                )
             }
             .sortedBy { it.label.lowercase() }
     }
+
+    /** Types de lignes propres aux applications, par type de compte. Sans réponse, seules les applications connues sont reconnues. */
+    private fun privateMimeTypes(): Map<String?, Set<String>> = runCatching {
+        val found = mutableMapOf<String?, MutableSet<String>>()
+        context.contentResolver.query(
+            ContactsContract.Data.CONTENT_URI,
+            arrayOf(ContactsContract.RawContacts.ACCOUNT_TYPE, ContactsContract.Data.MIMETYPE),
+            "${ContactsContract.Data.MIMETYPE} LIKE ?", arrayOf(AppAccounts.PRIVATE_PREFIX + "%"), null
+        )?.use { while (it.moveToNext()) found.getOrPut(it.getString(0)) { mutableSetOf() } += it.getString(1).orEmpty() }
+        found
+    }.getOrDefault(emptyMap())
 
     /**
      * Copie les fiches dans PIMSync ; avec [move], supprime l'original une fois la copie enregistrée.

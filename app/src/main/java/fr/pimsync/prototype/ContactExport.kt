@@ -41,7 +41,7 @@ object ContactExport {
         }.sorted()
 
     private fun rank(type: String?): Int = when {
-        type == PimSyncAccount.ACCOUNT_TYPE -> 0
+        PimSyncAccount.isOurs(type) -> 0
         type == "com.google" -> 1
         type == null -> 2
         type.contains("sim", ignoreCase = true) -> 3

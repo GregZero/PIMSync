@@ -32,7 +32,7 @@ object ConflictNotifier {
         }
     }
 
-    private fun canNotify(context: Context, manager: NotificationManager): Boolean {
+    fun canNotify(context: Context, manager: NotificationManager): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return false

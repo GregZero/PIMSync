@@ -4,7 +4,94 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Toutes les données d'un contact (31 décembre 2026, non publié, à valider)
+## Partager depuis l'appli Contacts, logo et compte « PIMSync Commun » (1er janvier 2027, à valider)
+
+- **Libellé « 👥 Partagé »** : l'ajouter à un contact PIMSync dans l'appli Contacts le partage en lecture seule à la synchro suivante, l'enlever arrête le partage (demande de Greg). « Modifiable » et « Complet » se règlent toujours dans PIMSync, et un contact déjà partagé garde son réglage.
+- Supprimer le libellé entier n'arrête aucun partage : il est refait. Le libellé existe dès que le partage est réglé, même sans contact partagé.
+
+Retours de Greg sur la 0.4.68 : un carré noir à la place du logo et deux comptes PIMSync dans « Choisissez où enregistrer ce contact ».
+
+- **Chez le proche** : le libellé du contact dit « Partagé par Greg · lecture seule » ou « Partagé par Greg · modifiable ». Il passe à « modifiable » une fois le mot de passe de modification saisi sur son téléphone.
+- **Modification annulée** : une notification donne au proche le nom du contact et la raison (lecture seule, mot de passe pas saisi, suppression, note non partagée). Rien si seul un réglage du téléphone a changé.
+- **Logo du compte** : sans fond, flèches et « PIM ». Google Contacts remplit l'icône d'une seule couleur, ce qui changeait le logo de l'application en carré noir.
+- **« PIMSync Commun »** a son propre type de compte, donc son propre titre : « Appareil et PIMSync Commun ». Il reste visible même vide (choix de Greg). À la première synchro, ce que contenait l'ancien compte passe dans le nouveau, modifications non envoyées comprises, puis l'ancien disparaît.
+- Un contact créé par erreur dans « PIMSync Commun » passe dans « PIMSync » à la synchro suivante, **sans être partagé**. Avant, il l'était, en lecture seule et sans la note.
+
+## Signes de partage et déplacement d'événements (1er janvier 2027, APK 0.4.68, à valider)
+
+- **Déplacer vers PIMSync** (agenda) : recherche par titre, prochains événements en premier, choix de l'agenda PIMSync d'arrivée parmi ceux qui sont modifiables sur ce téléphone.
+- **👥 à côté du nom** dans l'appli Agenda du téléphone : agenda partagé avec les proches, cumulable avec 🔒. Affichage seul : le nom synchronisé et celui que voient les proches ne changent pas.
+- **Libellé « 👥 Partagé »** sur les contacts partagés, dans l'appli Contacts. Il reste sur ce téléphone : ni journal, ni proches, ni export. L'ajouter ou le retirer à la main ne change pas le partage, la synchro le remet en accord.
+- Le compte PIMSync porte le logo de l'application dans les réglages Android. Les applications Google dessinent elles-mêmes la pastille « P » : PIMSync ne peut pas la changer.
+- Déplacement d'un événement Google vers PIMSync (0.4.66 et avant) : essayé par Greg, réussi.
+
+## Partage réglé élément par élément (1er janvier 2027, APK 0.4.66, à valider)
+
+Demandes de Greg.
+
+- **Contacts partagés** : la liste des contacts PIMSync, avec un petit bouton à 4 positions chacun : non partagé, lecture seule, modifiable, complet (modifiable, avec la note). « Sélectionner plusieurs contacts » affiche des coches, puis le même bouton règle d'un coup les contacts cochés.
+- Un seul mot de passe de modification pour tous les contacts « Modifiable » et « Complet ». Il est demandé la première fois et se règle dans la fenêtre « Contacts partagés ». Un contact en lecture seule ne se modifie pas, même avec ce mot de passe.
+- **Agendas partagés** : une sous-fenêtre, avec le même bouton à 3 positions. 🔒 signale un agenda avec mot de passe.
+- Ce que veut dire chaque bouton est expliqué dans « Aide et diagnostic ».
+- **Partages existants** : rien ne change tant qu'on n'y touche pas. L'interrupteur commun « Avec leurs notes » disparaît.
+- Tous les téléphones doivent avoir cette version : la 0.4.64 et les précédentes ignorent le réglage par contact.
+- Essayé avec des téléphones simulés. Pas encore essayé sur de vrais téléphones.
+
+## Partager un agenda protégé par mot de passe (1er janvier 2027, APK 0.4.64, à valider)
+
+Retour de Greg : il fallait retirer le mot de passe d'un agenda pour le partager. Son choix : un seul mot de passe, et un réglage pour la modification.
+
+- Un agenda protégé se partage **chiffré**, sans retirer son mot de passe. Les proches voient qu'un « Agenda protégé » existe, mais ni son nom ni ses événements, tant qu'ils n'ont pas saisi son mot de passe, une fois par téléphone.
+- **« Modifiable par mes proches »** : désactivé au départ, le mot de passe permet seulement de lire. Activé, il permet aussi de modifier.
+- **Fenêtre Partage regroupée** (demande de Greg) : mes contacts, mes agendas (une carte par agenda), ce que je reçois (une carte par personne), réglages du partage. Toutes les lignes restent visibles, grisées quand elles ne servent pas encore. « Modifiable par mes proches » est le même interrupteur partout.
+- **Ajouter un mot de passe** à un agenda déjà partagé est possible (8 caractères au moins) : il reste partagé, chiffré. Ce qui avait déjà été partagé en clair reste dans l'historique du dossier.
+- **Retirer le mot de passe** arrête le partage : le contenu ne part en clair que si on le repartage.
+- Un agenda sans mot de passe garde l'ancien fonctionnement : lisible par tous dans Commun, avec un mot de passe de modification facultatif.
+- Tous les téléphones, ceux des proches compris, doivent avoir cette version. La 0.4.62 affiche un agenda protégé vide et, sur un autre téléphone du propriétaire, le retire du partage à chaque synchro.
+- Essayé avec des téléphones simulés. Pas encore essayé sur de vrais téléphones.
+
+## Réglages réorganisés (1er janvier 2027, APK 0.4.64, à valider)
+
+Demandes de Greg.
+
+- Réglages devient une liste de 5 lignes, chacune avec sa fenêtre : Synchronisation, Partage, Import / export, Sauvegarde, Aide et diagnostic. Le bouton Retour d'Android revient à la liste.
+- « Dossier Commun » devient « Partage » et ouvre la fenêtre de partage. S'il manque un réglage, un message dit lequel.
+- Imports et exports .vcf et .ics sont ensemble, dans Réglages seulement. « Déplacer vers PIMSync » reste dans les onglets.
+- L'activation des contacts et de l'agenda se fait dans leur onglet, par le bouton principal. Il propose d'abord le dossier Personnel s'il manque, et revient si le compte ou l'autorisation a été retiré dans Android.
+- « Gérer les agendas » n'est que dans l'onglet Agenda.
+
+## Sous-dossier « data » dans le dossier choisi (1er janvier 2027, APK 0.4.64, à valider)
+
+Retour de Greg sur les dossiers : il prépare un dossier « PIMSync », et l'application en recréait un à l'intérieur.
+
+- Le sous-dossier créé dans le dossier choisi, Personnel ou Commun, s'appelle maintenant « data » (choix de Greg).
+- Un message l'annonce avant le choix : « Choisis un dossier ou crée-le ». Si le dossier contient déjà autre chose, une confirmation est demandée.
+- **Dossiers existants** : ils continuent de fonctionner, les deux noms sont lus. « Ranger le dossier » renomme l'ancien sous-dossier en « data ». À faire depuis un seul téléphone, quand tous ont cette version : la 0.4.62 et les précédentes ne trouveraient plus les données.
+- **Dossier neuf** : tous les téléphones doivent avoir cette version, pour la même raison.
+- Personnel et Commun ne peuvent pas être confondus : chacun refuse un dossier qui contient le journal de l'autre.
+- Essayé avec des téléphones simulés, y compris un rangement pendant que l'autre téléphone écrit encore dans l'ancien emplacement. Pas encore essayé sur de vrais téléphones.
+
+## Version 0.4 : dossiers Personnel et Commun (31 décembre 2026, APK 0.4.62, à valider)
+
+- **Deux dossiers** : le dossier actuel devient « Personnel », sans rien déplacer. « Commun » est un second dossier Syncthing, facultatif, choisi dans « Partager avec mes proches ». PIMSync refuse un dossier Commun placé dans Personnel, et l'inverse.
+- **Partager** : on coche des contacts et des agendas. Une copie part dans Commun et reste à jour. Décocher la retire chez les proches à leur prochaine synchro ; l'historique du dossier et les copies déjà faites restent.
+- **Lecture seule par défaut** : un changement fait sans autorisation est annulé à la synchro suivante. Un mot de passe de modification (8 caractères au moins) peut être donné : un par agenda, un par personne pour tous ses contacts. Les changements d'un proche reviennent dans Personnel ; deux changements croisés donnent un conflit à régler, rien n'est perdu.
+- **Reçu** : fiches et agendas des proches vont dans un compte Android à part, « PIMSync Commun ». Une fiche que l'on a déjà (même mobile ou même e-mail) n'est pas affichée en double.
+- **Non partagés** : notes (sauf réglage), libellés, favoris, numéro par défaut, données d'autres applications. Un agenda privé ne peut pas être partagé sans retirer son mot de passe (possible depuis, voir plus haut).
+- **Commun illisible ou incomplet** : la synchro de Personnel continue.
+- **Limites** : le mot de passe n'empêche pas de lire, ni d'effacer des fichiers dans un dossier Syncthing. Une sauvegarde sans mot de passe contient la clé qui signe les partages : la garder dans un endroit sûr.
+- Deux versions identiques d'un même élément ne comptent plus comme un conflit. Une restauration ne repartage jamais ce qui a été décoché depuis.
+- 13 tests ajoutés. Parcours complet essayé avec trois faux téléphones et deux personnes ; rien n'a encore été essayé sur de vrais téléphones.
+
+## Comptes d'applications, fiche d'appel et diagnostic de contact (31 décembre 2026, première APK 0.4, à valider)
+
+- **Déplacer vers PIMSync** : les comptes d'applications (WhatsApp, Signal, Telegram…) sont masqués, car ils ne contiennent que les raccourcis de ces applications. Une case permet de les afficher, avec le nom de l'application au lieu d'un numéro (demande de Greg).
+- **Fiche d'appel non synchronisable** : le contact ne contient qu'un numéro interne, l'image est rangée dans l'appli Téléphone de Google, hors d'accès des autres applis. « Déplacer » garde donc l'original et le signale. Ce qui est écrit plus bas sur la synchro des fiches d'appel ne vaut que si Google met un jour l'image dans le contact.
+- L'appli Google n'enregistre une fiche d'appel que sur un contact Google : ni sur un contact PIMSync, ni sur un contact local (essais de Greg).
+- « Voir comment Android range un contact » affichait « Restauration impossible » : le contact choisi était pris pour une sauvegarde à restaurer. Aucune donnée n'a été modifiée, la lecture échouait avant toute écriture.
+- Le diagnostic indique aussi si la fiche PIMSync attend d'être envoyée.
+
+## Toutes les données d'un contact (31 décembre 2026, APK 0.3.60, à valider)
 
 Retour de Greg sur l'APK 0.3.58 : « Déplacer vers PIMSync » fonctionne, mais la fiche d'appel du contact a été perdue, et une fiche d'appel ajoutée ensuite n'arrivait pas sur l'autre téléphone. Inventaire complet : `docs/donnees-contact.md`.
 

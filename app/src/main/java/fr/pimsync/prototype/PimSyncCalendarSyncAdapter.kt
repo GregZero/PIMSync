@@ -33,8 +33,12 @@ import java.util.UUID
 class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreadedSyncAdapter(context, true, false) {
     override fun onPerformSync(account: Account, extras: Bundle, authority: String, provider: ContentProviderClient, syncResult: SyncResult) =
         Busy.sync(authority, "Synchronisation de l’agenda…") {
-            JournalLock.write { synchronize(account, syncResult) }
-            PimSyncSchedule.noteRun(context, authority, extras)
+            JournalLock.write {
+                synchronize(PimSyncAccount.account(), syncResult)
+                // Pas pendant la synchro de l'ancien compte Commun lui-même : Android l'interromprait.
+                if (account == PimSyncAccount.account()) CommonFolder.dropLegacyAccount(context)
+            }
+            if (account == PimSyncAccount.account()) PimSyncSchedule.noteRun(context, authority, extras)
         }
 
     private fun synchronize(account: Account, syncResult: SyncResult) {
@@ -55,10 +59,12 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
                     "Attendez la fin de Syncthing ou mettez l’application à jour, puis relancez la synchronisation."
             }
             val engine = PimSyncEngine(store, deviceId)
-            val defs = readDefinitions(engine.inspectAll(), deviceId)
-            val calendars = applyCalendars(account, defs)
+            val inspected = engine.inspectAll().associateBy { it.objectId }
+            val defs = readDefinitions(inspected.values.toList(), deviceId)
+            val calendars = applyCalendars(account, defs) { ShareMark.of(inspected[ShareMark.id(it.objectId)]).covers(it) }
             upload(calendars, defs, engine)
             download(calendars, engine, deviceId)
+            if (CommonFolder.syncCalendars(context, engine)) download(calendars, engine, deviceId)
             BirthdayCalendar.refresh(context)
 
             val all = engine.inspectAll()
@@ -124,12 +130,12 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
     }
 
     /** Crée, met à jour ou retire les calendriers Android selon les agendas et leur mode ici. Renvoie agenda → calendrier. */
-    private fun applyCalendars(account: Account, defs: Map<String, CalendarDef>): Map<String, Long> {
+    private fun applyCalendars(account: Account, defs: Map<String, CalendarDef>, isShared: (CalendarDef) -> Boolean): Map<String, Long> {
         val shown = linkedMapOf<String, Long>()
         for (def in defs.values) {
             if (!CalendarSettings.visible(context, def)) continue
             val readOnly = CalendarSettings.mode(context, def.objectId) == CalendarMode.READ_ONLY
-            val name = def.name + if (def.isPrivate) " 🔒" else ""
+            val name = PimSyncCalendar.shownName(def, isShared(def))
             shown[def.objectId] = PimSyncCalendar.ensureNamed(context, PimSyncCalendar.androidName(def.objectId), name, def.color, readOnly, account)
         }
         PimSyncCalendar.ourCalendars(context, account).forEach { (id, name) ->
@@ -244,10 +250,13 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
     }
 }
 
-class PimSyncCalendarSyncService : Service() {
+open class PimSyncCalendarSyncService : Service() {
     private val syncAdapter by lazy { PimSyncCalendarSyncAdapter(this) }
     override fun onBind(intent: Intent?): IBinder = syncAdapter.syncAdapterBinder
 }
+
+/** Le même, déclaré pour le type de compte de Commun : Android en veut un par type. */
+class PimSyncCommonCalendarSyncService : PimSyncCalendarSyncService()
 
 /** Objets du journal que PIMSync synchronise, contacts et agenda confondus. */
 object PimSyncObjects {
@@ -260,6 +269,9 @@ object PimSyncObjects {
     private const val NEXT_CONTACT_PREFIX = "pimsync-contact-"
 
     fun isContact(objectId: String) = objectId.startsWith(CONTACT_PREFIX) || objectId.startsWith(NEXT_CONTACT_PREFIX)
+
+    /** Identifiant sans préfixe. */
+    fun contactPart(objectId: String) = objectId.removePrefix(CONTACT_PREFIX).removePrefix(NEXT_CONTACT_PREFIX)
 
     fun isSynced(objectId: String) = isContact(objectId) || objectId.startsWith(PimSyncCalendar.EVENT_PREFIX)
 

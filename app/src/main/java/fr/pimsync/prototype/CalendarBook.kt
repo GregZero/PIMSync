@@ -39,6 +39,13 @@ object CalendarDefs {
         if (def.isPrivate) { put("salt", def.salt); put("check", def.check) }
     }.toString()
 
+    /** Définition actuelle de l'agenda, la même sur tous les appareils ; null s'il est supprimé ou inconnu. */
+    fun current(objectId: String, inspection: fr.pimsync.engine.ObjectInspection?): CalendarDef? {
+        val payload = inspection?.let(CalendarProtection::payloads).orEmpty().firstOrNull()
+        val known = payload?.let { runCatching { decode(objectId, it) }.getOrNull() }
+        return known ?: if (objectId == DEFAULT_ID && inspection?.state !is fr.pimsync.engine.ObjectState.Deleted) default() else null
+    }
+
     fun decode(objectId: String, payload: String): CalendarDef {
         val json = org.json.JSONObject(payload)
         return CalendarDef(objectId, json.optString("name").ifBlank { "Agenda" }, json.optInt("color", DEFAULT_COLOR),
@@ -61,9 +68,9 @@ object CalendarCrypto {
 
     fun newSalt(): String = b64e.encodeToString(ByteArray(16).also(SecureRandom()::nextBytes))
 
-    fun deriveKey(password: String, salt: String): ByteArray =
+    fun deriveKey(password: String, salt: String, iterations: Int = ITERATIONS): ByteArray =
         SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-            .generateSecret(PBEKeySpec(password.toCharArray(), b64d.decode(salt), ITERATIONS, 256)).encoded
+            .generateSecret(PBEKeySpec(password.toCharArray(), b64d.decode(salt), iterations, 256)).encoded
 
     /** Témoin à mettre dans la définition de l'agenda : seul le bon mot de passe le déchiffre. */
     fun checkValue(key: ByteArray): String = encrypt(key, CHECK_TEXT)
@@ -71,8 +78,13 @@ object CalendarCrypto {
     fun matches(key: ByteArray, check: String): Boolean = runCatching { decrypt(key, check) == CHECK_TEXT }.getOrDefault(false)
 
     /** « iv:texte chiffré », en hexadécimal. */
-    fun encrypt(key: ByteArray, plain: String): String {
-        val iv = ByteArray(12).also(SecureRandom()::nextBytes)
+    fun encrypt(key: ByteArray, plain: String): String = encrypt(key, plain, ByteArray(12).also(SecureRandom()::nextBytes))
+
+    /** Même clé et même texte : même résultat. Deux appareils qui font la même écriture chacun de son côté ne se croisent pas. */
+    fun encryptSame(key: ByteArray, plain: String): String = encrypt(key, plain, javax.crypto.Mac.getInstance("HmacSHA256")
+        .apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal("pimsync-iv:$plain".toByteArray(Charsets.UTF_8)).copyOf(12))
+
+    private fun encrypt(key: ByteArray, plain: String, iv: ByteArray): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
         return b64e.encodeToString(iv) + ":" + b64e.encodeToString(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
@@ -103,9 +115,9 @@ object EventPayload {
     }
 
     /** Chiffre telle quelle une charge utile en clair (mot de passe ajouté après la création de l'agenda). */
-    fun encryptClear(payload: String, key: ByteArray): String {
+    fun encryptClear(payload: String, key: ByteArray, same: Boolean = false): String {
         require(!isEncrypted(payload)) { "Événement déjà chiffré" }
-        return ENC + calendarOf(payload) + ":" + CalendarCrypto.encrypt(key, payload)
+        return ENC + calendarOf(payload) + ":" + if (same) CalendarCrypto.encryptSame(key, payload) else CalendarCrypto.encrypt(key, payload)
     }
 
     /** Charge utile en clair, ou null si la clé n'est pas la bonne. */

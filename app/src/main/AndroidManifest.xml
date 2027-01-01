@@ -36,6 +36,14 @@
             android:name=".CalendarManagerActivity"
             android:exported="false"
             android:label="Agendas" />
+        <activity
+            android:name=".SharedActivity"
+            android:exported="false"
+            android:label="Partage avec mes proches" />
+        <activity
+            android:name=".SharedContactsActivity"
+            android:exported="false"
+            android:label="Contacts partagés" />
         <receiver
             android:name=".BootReceiver"
             android:exported="true">
@@ -113,6 +121,42 @@
             <meta-data
                 android:name="android.content.SyncAdapter"
                 android:resource="@xml/syncadapter" />
+            <meta-data
+                android:name="android.provider.CONTACTS_STRUCTURE"
+                android:resource="@xml/contacts" />
+        </service>
+        <service
+            android:name=".PimSyncCommonCalendarSyncService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.content.SyncAdapter" />
+            </intent-filter>
+            <meta-data
+                android:name="android.content.SyncAdapter"
+                android:resource="@xml/syncadapter_calendar_common" />
+        </service>
+        <service
+            android:name=".PimSyncCommonAuthenticatorService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accounts.AccountAuthenticator" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accounts.AccountAuthenticator"
+                android:resource="@xml/authenticator_common" />
+            <meta-data
+                android:name="android.provider.CONTACTS_STRUCTURE"
+                android:resource="@xml/contacts" />
+        </service>
+        <service
+            android:name=".PimSyncCommonContactsSyncService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.content.SyncAdapter" />
+            </intent-filter>
+            <meta-data
+                android:name="android.content.SyncAdapter"
+                android:resource="@xml/syncadapter_common" />
             <meta-data
                 android:name="android.provider.CONTACTS_STRUCTURE"
                 android:resource="@xml/contacts" />

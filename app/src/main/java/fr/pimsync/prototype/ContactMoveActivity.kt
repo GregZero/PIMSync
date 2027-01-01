@@ -36,6 +36,7 @@ class ContactMoveActivity : Activity() {
     private val checked = mutableSetOf<Long>()
 
     private lateinit var chips: LinearLayout
+    private lateinit var showApps: CheckBox
     private lateinit var search: EditText
     private lateinit var selectAll: CheckBox
     private lateinit var list: ListView
@@ -83,6 +84,17 @@ class ContactMoveActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             addView(chips)
         })
+        showApps = CheckBox(this).apply {
+            textSize = 14f
+            setTextColor(UiKit.MUTED)
+            minHeight = dp(48)
+            visibility = android.view.View.GONE
+            setOnClickListener {
+                // Un compte qu'on vient de masquer ne doit pas rester sélectionné.
+                if (current in shownAccounts()) renderChips() else select(shownAccounts().firstOrNull())
+            }
+        }
+        root.addView(showApps, UiKit.matchWidth(dp(4)))
         search = EditText(this).apply {
             hint = "Rechercher un contact"
             setSingleLine(true)
@@ -95,7 +107,7 @@ class ContactMoveActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = renderList()
             })
         }
-        root.addView(search, UiKit.matchWidth(dp(12)))
+        root.addView(search, UiKit.matchWidth(dp(8)))
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -146,16 +158,20 @@ class ContactMoveActivity : Activity() {
             runOnUiThread {
                 result.onSuccess { found ->
                     accounts = found
-                    renderChips()
-                    select(found.firstOrNull())
+                    val apps = found.filter { it.isApp }
+                    showApps.visibility = if (apps.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+                    showApps.text = "Afficher les comptes d’applications (${apps.map { it.shortLabel }.distinct().joinToString(", ")})"
+                    select(shownAccounts().firstOrNull())
                 }.onFailure { empty.text = "Lecture des contacts impossible : ${it.message ?: it.javaClass.simpleName}" }
             }
         }
     }
 
+    private fun shownAccounts() = accounts.filter { showApps.isChecked || !it.isApp }
+
     private fun renderChips() {
         chips.removeAllViews()
-        accounts.forEach { account ->
+        shownAccounts().forEach { account ->
             chips.addView(chip("${account.shortLabel} · ${account.contacts.size}", account == current) { select(account) })
         }
         chips.addView(chip("Fichier .vcf", false) { pickVcf() })

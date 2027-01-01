@@ -42,7 +42,7 @@ object PimSyncCalendar {
     private const val DAY = 24L * 60L * 60L * 1000L
 
     data class CalendarInfo(val id: Long, val name: String, val accountName: String?, val accountType: String?)
-    data class EventRow(val id: Long, val title: String, val start: Long, val allDay: Boolean, val recurring: Boolean)
+    data class EventRow(val id: Long, val title: String, val start: Long, val allDay: Boolean, val recurring: Boolean, val last: Long? = null)
 
     fun hasPermissions(context: Context) = listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
         .all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
@@ -92,6 +92,9 @@ object PimSyncCalendar {
         Events.CONTENT_URI, arrayOf(Events._ID), "${Events.CALENDAR_ID} = ? AND ${Events.DIRTY} = 1", arrayOf(calendarId.toString()), null
     )?.use { it.count > 0 } ?: false
 
+    /** Nom affiché dans l'appli Agenda de ce téléphone. Les signes ne vont ni dans le journal ni chez les proches. */
+    fun shownName(def: CalendarDef, shared: Boolean): String = def.name + (if (shared) " 👥" else "") + if (def.isPrivate) " 🔒" else ""
+
     /** Crée ou met à jour un calendrier Android du compte PIMSync (nom affiché, couleur, droits). */
     fun ensureNamed(context: Context, name: String, displayName: String, color: Int, readOnly: Boolean, account: Account = PimSyncAccount.account()): Long {
         val values = ContentValues().apply {
@@ -130,23 +133,50 @@ object PimSyncCalendar {
         context.contentResolver.query(
             Calendars.CONTENT_URI,
             arrayOf(Calendars._ID, Calendars.CALENDAR_DISPLAY_NAME, Calendars.ACCOUNT_NAME, Calendars.ACCOUNT_TYPE),
-            "${Calendars.ACCOUNT_TYPE} IS NULL OR ${Calendars.ACCOUNT_TYPE} != ?", arrayOf(PimSyncAccount.ACCOUNT_TYPE), null
+            "${Calendars.ACCOUNT_TYPE} IS NULL OR ${Calendars.ACCOUNT_TYPE} NOT IN (?, ?)",
+            arrayOf(PimSyncAccount.ACCOUNT_TYPE, PimSyncAccount.COMMON_TYPE), null
         )?.use { c -> while (c.moveToNext()) out += CalendarInfo(c.getLong(0), c.getString(1).orEmpty().ifBlank { "(sans nom)" }, c.getString(2), c.getString(3)) }
         return out.sortedBy { it.name.lowercase() }
     }
 
-    /** Événements principaux (hors exceptions) d'un calendrier, les plus récents d'abord. */
-    fun eventsOf(context: Context, calendarId: Long): List<EventRow> {
+    /** Événements principaux (hors exceptions) d'un calendrier : à venir, puis séries en cours, puis passés. */
+    fun eventsOf(context: Context, calendarId: Long, now: Long = System.currentTimeMillis()): List<EventRow> {
         val out = mutableListOf<EventRow>()
         context.contentResolver.query(
-            Events.CONTENT_URI, arrayOf(Events._ID, Events.TITLE, Events.DTSTART, Events.ALL_DAY, Events.RRULE),
+            Events.CONTENT_URI, arrayOf(Events._ID, Events.TITLE, Events.DTSTART, Events.ALL_DAY, Events.RRULE, Events.LAST_DATE),
             "${Events.CALENDAR_ID} = ? AND ${Events.DELETED} = 0 AND ${Events.ORIGINAL_ID} IS NULL",
-            arrayOf(calendarId.toString()), "${Events.DTSTART} DESC"
+            arrayOf(calendarId.toString()), null
         )?.use { c ->
             while (c.moveToNext()) out += EventRow(c.getLong(0), c.getString(1).orEmpty().ifBlank { "(sans titre)" },
-                c.getLong(2), c.getInt(3) != 0, !c.getString(4).isNullOrBlank())
+                c.getLong(2), c.getInt(3) != 0, !c.getString(4).isNullOrBlank(), if (c.isNull(5)) null else c.getLong(5))
         }
-        return out
+        return sortForMove(out, now)
+    }
+
+    /** Le plus proche d'abord : ce qu'on déplace est rarement ancien. Une journée entière compte jusqu'à sa fin. */
+    fun sortForMove(events: List<EventRow>, now: Long): List<EventRow> {
+        fun upcoming(event: EventRow) = event.start + (if (event.allDay) DAY else 0L) >= now
+        fun running(event: EventRow) = event.recurring && (event.last == null || event.last >= now)
+        val (next, started) = events.partition(::upcoming)
+        val (series, past) = started.partition(::running)
+        return next.sortedBy { it.start } + series.sortedBy { it.title.lowercase() } + past.sortedByDescending { it.start }
+    }
+
+    /** Agendas PIMSync où l'on peut ajouter un événement sur ce téléphone, celui d'origine d'abord. */
+    fun moveTargets(context: Context): List<CalendarInfo> {
+        val account = PimSyncAccount.account()
+        val out = mutableListOf<Pair<String, CalendarInfo>>()
+        context.contentResolver.query(
+            Calendars.CONTENT_URI, arrayOf(Calendars._ID, Calendars.NAME, Calendars.CALENDAR_DISPLAY_NAME),
+            "${Calendars.ACCOUNT_NAME} = ? AND ${Calendars.ACCOUNT_TYPE} = ?", arrayOf(account.name, account.type), null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val defId = defIdOf(c.getString(1)) ?: continue
+                if (CalendarSettings.mode(context, defId) == CalendarMode.EDITABLE)
+                    out += defId to CalendarInfo(c.getLong(0), c.getString(2).orEmpty().ifBlank { "(sans nom)" }, account.name, account.type)
+            }
+        }
+        return out.sortedWith(compareBy({ it.first != CalendarDefs.DEFAULT_ID }, { it.second.name.lowercase() })).map { it.second }
     }
 
     /** Identifiants des événements principaux, de tous les calendriers ou du seul calendrier PIMSync. */
@@ -217,11 +247,12 @@ object PimSyncCalendar {
      * [objectId] et [version] nuls : création locale (import), marquée « à envoyer » pour le prochain sync.
      * Renvoie l'identifiant Android de l'événement principal.
      */
-    fun writeSeries(context: Context, calendarId: Long, masterId: Long?, series: PimEventSeries, objectId: String?, version: String?): Long {
+    fun writeSeries(context: Context, calendarId: Long, masterId: Long?, series: PimEventSeries, objectId: String?, version: String?,
+        account: Account = PimSyncAccount.account()): Long {
         val dirty = if (objectId == null) 1 else 0
         val ops = arrayListOf<ContentProviderOperation>()
-        val eventsUri = syncUri(Events.CONTENT_URI)
-        val remindersUri = syncUri(Reminders.CONTENT_URI)
+        val eventsUri = syncUri(Events.CONTENT_URI, account)
+        val remindersUri = syncUri(Reminders.CONTENT_URI, account)
         val master = series.master
         fun values(e: PimEvent, exception: Boolean): ContentValues = ContentValues().apply {
             put(Events.CALENDAR_ID, calendarId)
@@ -300,8 +331,8 @@ object PimSyncCalendar {
     }
 
     /** Supprime pour de bon un événement PIMSync et ses exceptions (appel en tant que synchroniseur). */
-    fun deleteSeries(context: Context, masterId: Long) {
-        val uri = syncUri(Events.CONTENT_URI)
+    fun deleteSeries(context: Context, masterId: Long, account: Account = PimSyncAccount.account()) {
+        val uri = syncUri(Events.CONTENT_URI, account)
         context.contentResolver.delete(uri, "${Events.ORIGINAL_ID} = ?", arrayOf(masterId.toString()))
         context.contentResolver.delete(uri, "${Events._ID} = ?", arrayOf(masterId.toString()))
     }

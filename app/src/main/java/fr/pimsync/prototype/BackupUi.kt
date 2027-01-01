@@ -36,8 +36,7 @@ class BackupUi(private val activity: Activity, private val say: (String) -> Unit
 
     fun addTo(page: LinearLayout) = with(activity) {
         fun row(view: View, top: Int = 8) = page.addView(view, UiKit.matchWidth(dp(top)))
-        page.addView(sectionTitle("Sauvegarde"))
-        row(actionRow("Sauvegarde automatique", "", period) { choosePeriod() }, 0)
+        row(actionRow("Sauvegarde automatique", "", period) { choosePeriod() }, 4)
         row(actionRow("Dossier de sauvegarde", "", folder) { chooseFolder() })
         row(actionRow("Mot de passe (facultatif)", "", password) { choosePassword() })
         row(actionRow("Contenu de la sauvegarde", "Choisir les comptes et agendas à inclure") { chooseContent() })
@@ -49,6 +48,9 @@ class BackupUi(private val activity: Activity, private val say: (String) -> Unit
             13f, UiKit.MUTED
         ).apply { setPadding(dp(4), dp(8), dp(4), 0) })
     }
+
+    /** Pour la liste des réglages ; à lire après [refresh]. */
+    fun summary(): String = if (preferences.getInt(Backup.PREFERENCE_DAYS, 0) == 0) "Automatique : désactivée" else period.text.toString()
 
     fun refresh() {
         val days = preferences.getInt(Backup.PREFERENCE_DAYS, 0)

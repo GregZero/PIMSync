@@ -5,6 +5,12 @@ enum class OperationKind {
     DELETE
 }
 
+/**
+ * [signer]: public key of the writer. [sources]: identifiers of the operations of the private journal this one was
+ * published from, so that another device of the same person knows whether it has caught up.
+ */
+data class OperationProof(val signer: String, val signature: String, val sources: List<String> = emptyList())
+
 /** One immutable journal event. Payload is demonstration text for now; it contains no Android PIM data. */
 data class Operation(
     val schemaVersion: Int,
@@ -14,7 +20,9 @@ data class Operation(
     val kind: OperationKind,
     val version: VersionVector,
     val payload: String?,
-    val createdAtMillis: Long
+    val createdAtMillis: Long,
+    /** Only in the folder shared with other people: who wrote this operation, checked before the engine sees it. */
+    val proof: OperationProof? = null
 ) {
     init {
         require(schemaVersion == CURRENT_SCHEMA_VERSION) { "Unsupported operation schema: $schemaVersion" }

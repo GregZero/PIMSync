@@ -62,7 +62,8 @@ class BackupTest {
         val bytes = zip(content(MemoryStore().also { journal(it) }), "motdepasse")
         assertFalse(assertThrows(BackupPasswordException::class.java) { BackupArchive.read(bytes.inputStream(), null) }.wrong)
         assertTrue(assertThrows(BackupPasswordException::class.java) { BackupArchive.read(bytes.inputStream(), "autre".toCharArray()) }.wrong)
-        assertFalse(String(bytes, Charsets.ISO_8859_1).contains("Zo"))
+        // Un texte long : deux lettres se trouvent par hasard dans des octets chiffrés.
+        assertFalse(String(bytes, Charsets.ISO_8859_1).contains("BEGIN:VCARD"))
         System.getenv("PIMSYNC_TEST_ZIP")?.let { File(it).writeBytes(bytes) }
     }
 

@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Switch
 import android.widget.TextView
@@ -144,11 +145,87 @@ object UiKit {
         addView(text("›", 24f, MUTED))
     }
 
+    /** Une position d'un petit bouton à icônes. */
+    class Step(val icon: Int, val label: String, val color: Int)
+
+    val SHARE_STEPS = listOf(
+        Step(R.drawable.ic_share_none, "Non partagé", Color.parseColor("#707780")), Step(R.drawable.ic_share_read, "Lecture seule", ACCENT),
+        Step(R.drawable.ic_share_edit, "Modifiable", WARN), Step(R.drawable.ic_share_full, "Complet", OK)
+    )
+
+    fun Context.stepIcon(step: Step, color: Int) = ImageView(this).apply {
+        setImageResource(step.icon)
+        imageTintList = ColorStateList.valueOf(color)
+    }
+
+    /** Bouton compact : une icône par position, celle choisie est colorée. [name] : ce qui est réglé, pour les lecteurs d'écran. */
+    fun Context.stepButton(steps: List<Step>, selected: Int, name: String, onPick: (Int) -> Unit) = LinearLayout(this).apply {
+        background = rounded(GROUND, 12, BORDER)
+        setPadding(dp(1), dp(1), dp(1), dp(1))
+        steps.forEachIndexed { index, step ->
+            val on = index == selected
+            addView(stepIcon(step, if (on) Color.WHITE else MUTED).apply {
+                background = if (on) rounded(step.color, 11) else pressable(GROUND, 11)
+                setPadding(dp(9), dp(10), dp(9), dp(10))
+                contentDescription = "$name : ${step.label}" + if (on) ", choisi" else ""
+                isFocusable = true
+                setOnClickListener { onPick(index) }
+            }, LinearLayout.LayoutParams(dp(38), dp(40)))
+        }
+    }
+
+    /** Une ligne : nom et état à gauche, bouton à positions à droite. */
+    fun Context.stepRow(title: String, state: String, button: View) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = dp(60)
+        setPadding(dp(14), dp(8), dp(10), dp(8))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(text(title, 16f, bold = true))
+            addView(text(state, 13f, MUTED))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) })
+        addView(button)
+    }
+
+    /** Ce que veut dire chaque icône. */
+    fun Context.stepLegend(vararg lines: Pair<Step, String>) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(4), 0, dp(4), dp(8))
+        lines.forEach { (step, explanation) ->
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(stepIcon(step, step.color), LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) })
+                addView(text("${step.label} : $explanation", 13f, MUTED))
+            }, matchWidth(dp(3)))
+        }
+    }
+
+    /** Plusieurs lignes dans une même carte, séparées par un trait. */
+    fun Context.group(vararg rows: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(CARD, 14, BORDER)
+        clipToOutline = true
+        setPadding(dp(1), dp(1), dp(1), dp(1))
+        rows.forEachIndexed { index, row ->
+            if (index > 0) addView(View(context).apply { setBackgroundColor(BORDER) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { leftMargin = dp(16) })
+            if (row.isClickable) row.background = rowRipple()
+            addView(row, matchWidth())
+        }
+    }
+
+    /** Ligne toujours visible, mais grisée quand elle ne sert pas encore. */
+    fun <T : View> T.activeIf(active: Boolean): T = apply {
+        if (active) return@apply
+        alpha = 0.4f
+        fun off(view: View) { view.isEnabled = false; (view as? ViewGroup)?.let { for (i in 0 until it.childCount) off(it.getChildAt(i)) } }
+        off(this)
+    }
+
     /** « primary:Sync/PIMSync » → « Sync/PIMSync ». */
     fun folderName(tree: Uri): String = tree.lastPathSegment?.substringAfter(':')?.ifBlank { null } ?: "Racine du stockage"
 
     /** [submit] renvoie un message d'erreur (le formulaire reste ouvert, la saisie est gardée) ou null. */
-    fun form(activity: Activity, title: String, message: String?, action: String, vararg fields: EditText, submit: () -> String?) = with(activity) {
+    fun form(activity: Activity, title: String, message: String?, action: String, vararg fields: EditText, submit: () -> String?): AlertDialog = with(activity) {
         val error = text("", 14f, DANGER).apply { visibility = View.GONE; setPadding(0, dp(8), 0, 0) }
         val dialog = AlertDialog.Builder(this)
             .setTitle(title)
@@ -166,5 +243,6 @@ object UiKit {
             val problem = submit()
             if (problem == null) dialog.dismiss() else { error.text = problem; error.visibility = View.VISIBLE }
         }
+        dialog
     }
 }

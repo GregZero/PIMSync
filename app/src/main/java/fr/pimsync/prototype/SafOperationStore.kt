@@ -18,11 +18,19 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-/** Reads immutable records from every device journal and appends only to this device's journal. */
+/**
+ * Reads immutable records from every device journal and appends only to this device's journal.
+ *
+ * Le journal est dans le sous-dossier `data` du dossier choisi. Jusqu'à la 0.4.62, ce sous-dossier s'appelait
+ * `PIMSync` ou `PIMSync-Commun` : les deux endroits sont lus, car un téléphone pas encore à jour,
+ * ou un fichier que Syncthing apporte en retard, peut encore écrire dans l'ancien.
+ */
 class SafOperationStore(
     context: Context,
     private val selectedRoot: DocumentFile,
-    private val ownDeviceId: String
+    private val ownDeviceId: String,
+    /** Ancien sous-dossier du journal, qui dit aussi lequel c'est : Personnel ou Commun, jamais le même. */
+    private val folder: String = PERSONAL
 ) : OperationStore {
     private val contentResolver: ContentResolver = context.contentResolver
     private val index = JournalIndex.of(context)
@@ -31,7 +39,6 @@ class SafOperationStore(
     private class Entry(val uri: Uri, val name: String, val isDirectory: Boolean, val modifiedAtMillis: Long, val size: Long)
 
     override fun readAll(): OperationReadResult {
-        val devices = child(selectedRoot.uri, "PIMSync")?.let { child(it.uri, "devices") } ?: return OperationReadResult(emptyList())
         val operations = mutableListOf<Operation>()
         val invalid = mutableListOf<String>()
         val ignored = mutableListOf<String>()
@@ -50,10 +57,11 @@ class SafOperationStore(
             if (verdict == RecordVerdict.QUARANTINE) quarantined += path else invalid += path
         }
 
-        val files = children(devices.uri).filter { it.isDirectory }.flatMap { device ->
+        // Pendant un rangement, le même fichier peut exister aux deux endroits : une seule lecture suffit.
+        val files = deviceFolders().flatMap { device ->
             val journal = child(device.uri, "operations") ?: return@flatMap emptyList()
             children(journal.uri).filter { !it.isDirectory && isOperationFile(it.name) }.map { "${device.name}/${it.name}" to it }
-        }
+        }.groupBy({ it.first }, { it.second }).map { (path, copies) -> path to (copies.firstOrNull { it.size != 0L } ?: copies.first()) }
         index.load { uri, modified, size, operation -> memory.putIfAbsent(uri, Known(modified, size, operation)) }
         val learned = mutableListOf<JournalIndex.Entry>()
         val texts = readTexts(files.map { it.second }.filter { cached(it) == null })
@@ -96,9 +104,75 @@ class SafOperationStore(
         return OperationReadResult(operations, invalid.distinct(), ignored.distinct(), quarantined.distinct())
     }
 
+    // --- Où est le journal ---
+
+    private fun folderIn(parent: Uri, name: String): Entry? = child(parent, name)?.takeIf { it.isDirectory }
+
+    /** Les emplacements possibles de `devices` : sous-dossier « data », ancien sous-dossier, ou le dossier choisi si c'est « data » lui-même. */
+    private fun journals(old: String = folder): List<Entry> =
+        (listOf(DATA, old).mapNotNull { folderIn(selectedRoot.uri, it)?.uri } + selectedRoot.uri).mapNotNull { folderIn(it, DEVICES) }
+
+    /** Dossiers des appareils, à tous les emplacements. Un journal de l'autre sorte, posé là par erreur, n'est jamais lu. */
+    private fun deviceFolders(): List<Entry> = journals().flatMap { children(it.uri) }
+        .filter { it.isDirectory && isCommonDevice(it.name) == (folder == COMMON) }
+
+    /** Là où le journal est déjà, sinon un sous-dossier « data » (choix de Greg). */
+    private val writeRoot: Uri by lazy {
+        val data = folderIn(selectedRoot.uri, DATA)
+        when {
+            data != null && folderIn(data.uri, DEVICES) != null -> data.uri
+            folderIn(selectedRoot.uri, DEVICES) != null -> selectedRoot.uri
+            else -> folderIn(selectedRoot.uri, folder)?.takeIf { folderIn(it.uri, DEVICES) != null }?.uri ?: ensureDirectory(selectedRoot.uri, DATA)
+        }
+    }
+
+    /** Autre chose que PIMSync et Syncthing dans le dossier choisi : à confirmer avant de s'en servir. */
+    fun holdsOtherFiles(): Boolean = children(selectedRoot.uri).any { !it.name.startsWith(".") && it.name !in setOf(DATA, DEVICES, PERSONAL, COMMON, "prototype-tests") }
+
+    /** Vrai si le journal est encore, en tout ou partie, dans l'ancien sous-dossier. */
+    fun isNested(): Boolean = folderIn(selectedRoot.uri, folder)?.let { folderIn(it.uri, DEVICES) } != null
+
+    /** Le dossier choisi contient déjà le journal de l'autre sorte : Personnel au lieu de Commun, ou l'inverse. */
+    fun holdsOtherKind(): Boolean {
+        val other = if (folder == COMMON) PERSONAL else COMMON
+        return folderIn(selectedRoot.uri, other)?.let { folderIn(it.uri, DEVICES) } != null ||
+            journals().flatMap { children(it.uri) }.any { it.isDirectory && isCommonDevice(it.name) != (folder == COMMON) }
+    }
+
+    /**
+     * Passe l'ancien sous-dossier dans « data », à la demande de l'utilisateur, quand tous les téléphones sont à jour.
+     * Ce sont des déplacements : rien n'est réécrit, seul un double identique est retiré. Interrompu, il reste lisible et se reprend.
+     */
+    fun tidy() {
+        check(android.os.Build.VERSION.SDK_INT >= 24) { "Android 7 ou plus récent est nécessaire." }
+        val old = folderIn(selectedRoot.uri, folder) ?: return
+        val data = ensureDirectory(selectedRoot.uri, DATA)
+        children(old.uri).forEach { move(it, old.uri, data) }
+        check(remaining(old) == 0) { "des fichiers existent aux deux endroits. Rien n’est perdu : PIMSync lit les deux." }
+        if (children(old.uri).isEmpty()) runCatching { DocumentsContract.deleteDocument(contentResolver, old.uri) }
+    }
+
+    private fun remaining(entry: Entry): Int = if (!entry.isDirectory) 1 else children(entry.uri).sumOf(::remaining)
+
+    @androidx.annotation.RequiresApi(24)
+    private fun move(entry: Entry, from: Uri, to: Uri) {
+        val existing = child(to, entry.name)
+        if (existing == null) {
+            checkNotNull(DocumentsContract.moveDocument(contentResolver, entry.uri, from, to)) { "Android a refusé le déplacement." }
+        } else if (existing.isDirectory && entry.isDirectory) {
+            children(entry.uri).forEach { move(it, entry.uri, existing.uri) }
+            if (children(entry.uri).isEmpty()) runCatching { DocumentsContract.deleteDocument(contentResolver, entry.uri) }
+        } else if (!existing.isDirectory && !entry.isDirectory && bytes(existing)?.let { it.contentEquals(bytes(entry) ?: return) } == true) {
+            // Le même fichier aux deux endroits, à l'octet près : Syncthing a remis l'ancien pendant un rangement.
+            runCatching { DocumentsContract.deleteDocument(contentResolver, entry.uri) }
+        }
+    }
+
+    private fun bytes(entry: Entry): ByteArray? = runCatching { contentResolver.openInputStream(entry.uri)?.use { it.readBytes() } }.getOrNull()
+
     /** Dossier de ce téléphone et noms déjà présents, demandés une seule fois pour une série d'écritures. */
     private val journal: Uri by lazy {
-        listOf("PIMSync", "devices", ownDeviceId, "operations").fold(selectedRoot.uri) { parent, name -> ensureDirectory(parent, name) }
+        listOf(DEVICES, ownDeviceId, "operations").fold(writeRoot) { parent, name -> ensureDirectory(parent, name) }
     }
     private val ownNames: MutableSet<String> by lazy { children(journal).mapTo(mutableSetOf()) { it.name } }
 
@@ -119,8 +193,7 @@ class SafOperationStore(
     // téléphone qui l'a envoyée. Les recopier dans chaque version d'une fiche ferait grossir le journal sans fin.
 
     private val blobs: MutableMap<String, Entry> by lazy {
-        val devices = child(selectedRoot.uri, "PIMSync")?.let { child(it.uri, "devices") }
-        devices?.let { children(it.uri) }.orEmpty().filter { it.isDirectory }.mapNotNull { child(it.uri, BLOBS) }
+        deviceFolders().mapNotNull { child(it.uri, BLOBS) }
             .flatMap { children(it.uri) }.filter { it.size != 0L }.associateByTo(mutableMapOf()) { it.name }
     }
 
@@ -136,7 +209,7 @@ class SafOperationStore(
         val reference = ContactBlob.reference(bytes)
         if (blobs[blobName(reference)]?.size == bytes.size.toLong() && readBlob(reference) != null) return reference
         val name = blobName(reference)
-        val folder = listOf("PIMSync", "devices", ownDeviceId, BLOBS).fold(selectedRoot.uri) { parent, part -> ensureDirectory(parent, part) }
+        val folder = listOf(DEVICES, ownDeviceId, BLOBS).fold(writeRoot) { parent, part -> ensureDirectory(parent, part) }
         // Un fichier du même nom ici ne peut être que le reste d'une écriture interrompue.
         val file = child(folder, name)?.uri ?: DocumentsContract.createDocument(contentResolver, folder, "application/octet-stream", name)
             ?: error("Le fournisseur SAF n’a pas créé le fichier d’image")
@@ -198,7 +271,16 @@ class SafOperationStore(
     private fun isOperationFile(name: String): Boolean = name.startsWith("op-") && name.endsWith(".json")
 
     companion object {
+        const val PERSONAL = "PIMSync"
+        const val COMMON = "PIMSync-Commun"
+        private const val DATA = "data"
+        private const val DEVICES = "devices"
         private const val READERS = 4
+        private val COMMON_DEVICE = Regex("c-[0-9a-f]{32}")
+
+        /** Un appareil a un nom tiré au hasard dans Commun, jamais dans Personnel : c'est ce qui distingue les deux journaux. */
+        fun isCommonDevice(name: String) = COMMON_DEVICE.matches(name)
+
         private const val BLOBS = "images"
         private val COLUMNS = arrayOf(
             Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE,

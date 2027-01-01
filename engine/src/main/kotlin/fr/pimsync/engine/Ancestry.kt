@@ -6,6 +6,11 @@ object Ancestry {
     fun of(operation: Operation, history: List<Operation>): List<Operation> =
         history.filter { operation.version.strictlyDominates(it.version) }.sortedWith(latestFirst)
 
+    /** The operations of [history] that no other one replaces. */
+    fun heads(history: List<Operation>): List<Operation> = history.filter { candidate ->
+        history.none { other -> other.operationId != candidate.operationId && other.version.strictlyDominates(candidate.version) }
+    }.sortedWith(compareBy<Operation>({ it.deviceId }, { it.operationId }))
+
     /** The latest operation known to every one of [heads]: the common starting point of a conflict, if there is one. */
     fun common(heads: List<Operation>, history: List<Operation>): Operation? {
         val shared = history.filter { candidate -> heads.all { it.version.strictlyDominates(candidate.version) } }

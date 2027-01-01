@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<account-authenticator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accountType="fr.pimsync.prototype.commun"
+    android:icon="@drawable/ic_account_logo"
+    android:smallIcon="@drawable/ic_account_logo"
+    android:label="@string/pimsync_common_account" />
