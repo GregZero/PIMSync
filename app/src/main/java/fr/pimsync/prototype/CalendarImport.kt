@@ -9,7 +9,16 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.CalendarContract.Events
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.Toast
+import fr.pimsync.prototype.UiKit.dp
 import java.text.DateFormat
 import java.util.Date
 
@@ -69,46 +78,92 @@ object CalendarImport {
         }
     }
 
-    private fun chooseEvents(activity: Activity, calendar: PimSyncCalendar.CalendarInfo, events: List<PimSyncCalendar.EventRow>) {
-        if (events.isEmpty()) { toast(activity, "Cet agenda ne contient aucun événement."); return }
+    private fun chooseEvents(activity: Activity, calendar: PimSyncCalendar.CalendarInfo, events: List<PimSyncCalendar.EventRow>) = with(activity) {
+        if (events.isEmpty()) { toast(activity, "Cet agenda ne contient aucun événement."); return@with }
         val format = DateFormat.getDateInstance(DateFormat.SHORT)
-        val labels = events.map { e ->
+        fun label(e: PimSyncCalendar.EventRow): String {
             val day = if (e.allDay) ICalendarCodec.format(e.start, "dd/MM/yyyy", "UTC") else format.format(Date(e.start))
-            "$day — ${e.title}" + if (e.recurring) " (répétitif)" else ""
+            return "$day — ${e.title}" + if (e.recurring) " (répétitif)" else ""
         }
-        val checked = BooleanArray(events.size)
-        AlertDialog.Builder(activity)
+        val checked = linkedSetOf<Long>()
+        var visible = events
+        lateinit var dialog: AlertDialog
+        val list = ListView(activity).apply { choiceMode = ListView.CHOICE_MODE_MULTIPLE; divider = null }
+        val all = CheckBox(activity).apply { buttonTintList = UiKit.checkedTint(); minHeight = dp(44) }
+        fun refresh() {
+            all.isChecked = visible.isNotEmpty() && visible.all { it.id in checked }
+            all.text = if (visible.isEmpty()) "Aucun événement trouvé" else "Tout cocher (${visible.size})"
+            all.isEnabled = visible.isNotEmpty()
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.apply { isEnabled = checked.isNotEmpty(); text = if (checked.isEmpty()) "Suivant" else "Suivant (${checked.size})" }
+        }
+        fun show(query: String) {
+            visible = events.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
+            list.adapter = ArrayAdapter(activity, android.R.layout.simple_list_item_multiple_choice, visible.map(::label))
+            visible.forEachIndexed { index, event -> list.setItemChecked(index, event.id in checked) }
+            refresh()
+        }
+        list.setOnItemClickListener { _, _, position, _ ->
+            if (list.isItemChecked(position)) checked += visible[position].id else checked -= visible[position].id
+            refresh()
+        }
+        all.setOnClickListener {
+            if (all.isChecked) checked += visible.map { it.id } else checked -= visible.map { it.id }.toSet()
+            visible.forEachIndexed { index, event -> list.setItemChecked(index, event.id in checked) }
+            refresh()
+        }
+        val search = EditText(activity).apply {
+            hint = "Rechercher un titre"
+            setSingleLine(true)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+                override fun afterTextChanged(s: Editable?) = show(s.toString())
+            })
+        }
+        dialog = AlertDialog.Builder(activity)
             .setTitle("${calendar.name} : ${events.size} événement(s)")
-            .setMultiChoiceItems(labels.toTypedArray(), checked) { _, i, on -> checked[i] = on }
-            .setNeutralButton("Tout") { _, _ -> chooseMode(activity, events) }
-            .setPositiveButton("Suivant") { _, _ ->
-                val selected = events.filterIndexed { i, _ -> checked[i] }
-                if (selected.isEmpty()) toast(activity, "Aucun événement coché.") else chooseMode(activity, selected)
-            }
+            .setView(LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18), dp(6), dp(18), 0)
+                addView(search, UiKit.matchWidth())
+                addView(all, UiKit.matchWidth())
+                addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            })
+            .setPositiveButton("Suivant") { _, _ -> chooseTarget(activity, events.filter { it.id in checked }) }
             .setNegativeButton("Annuler", null)
             .show()
+        show("")
     }
 
-    private fun chooseMode(activity: Activity, selected: List<PimSyncCalendar.EventRow>) {
+    private fun chooseTarget(activity: Activity, selected: List<PimSyncCalendar.EventRow>) =
+        background(activity, "Lecture des agendas…", { PimSyncCalendar.moveTargets(activity).ifEmpty { listOf(PimSyncCalendar.importTarget(activity)).map { PimSyncCalendar.CalendarInfo(it, "PIMSync", null, null) } } }) { targets ->
+            if (targets.size == 1) { chooseMode(activity, selected, targets.single()); return@background }
+            AlertDialog.Builder(activity).setTitle("Vers quel agenda ?")
+                .setItems(targets.map { it.name }.toTypedArray()) { _, which -> chooseMode(activity, selected, targets[which]) }
+                .setNegativeButton("Annuler", null).show()
+        }
+
+    private fun chooseMode(activity: Activity, selected: List<PimSyncCalendar.EventRow>, target: PimSyncCalendar.CalendarInfo) {
         AlertDialog.Builder(activity)
-            .setTitle("${selected.size} événement(s) vers PIMSync")
+            .setTitle("${selected.size} événement(s) vers « ${target.name} »")
             .setMessage("Copier garde l’original. Déplacer supprime l’original de son agenda une fois la copie faite.")
-            .setPositiveButton("Déplacer") { _, _ -> run(activity, selected, move = true) }
-            .setNeutralButton("Copier") { _, _ -> run(activity, selected, move = false) }
+            .setPositiveButton("Déplacer") { _, _ -> run(activity, selected, target, move = true) }
+            .setNeutralButton("Copier") { _, _ -> run(activity, selected, target, move = false) }
             .setNegativeButton("Annuler", null)
             .show()
     }
 
-    private fun run(activity: Activity, selected: List<PimSyncCalendar.EventRow>, move: Boolean) {
+    private fun run(activity: Activity, selected: List<PimSyncCalendar.EventRow>, target: PimSyncCalendar.CalendarInfo, move: Boolean) {
         toast(activity, "Copie en cours…")
         background(activity, "Copie des événements…", {
             var copied = 0
             var removed = 0
             val failures = mutableListOf<String>()
-            val calendarId = PimSyncCalendar.importTarget(activity)
+            // Le réglage a pu changer pendant le choix : la synchro retirerait les événements après la suppression des originaux.
+            check(PimSyncCalendar.moveTargets(activity).any { it.id == target.id }) { "l’agenda « ${target.name} » n’est plus modifiable sur ce téléphone." }
             for (event in selected) {
                 try {
-                    PimSyncCalendar.writeSeries(activity, calendarId, null, PimSyncCalendar.readSeries(activity, event.id), null, null)
+                    PimSyncCalendar.writeSeries(activity, target.id, null, PimSyncCalendar.readSeries(activity, event.id), null, null)
                     copied++
                 } catch (error: Exception) {
                     failures += "${event.title} : ${error.message ?: error.javaClass.simpleName}"
@@ -125,7 +180,7 @@ object CalendarImport {
             }
             if (copied > 0) PimSyncCalendar.requestSync()
             buildString {
-                append("$copied événement(s) copié(s) dans PIMSync.")
+                append("$copied événement(s) copié(s) dans « ${target.name} ».")
                 if (move) append(" $removed original(aux) supprimé(s).")
                 if (failures.isNotEmpty()) append("\n\nProblèmes :\n" + failures.take(10).joinToString("\n"))
             }

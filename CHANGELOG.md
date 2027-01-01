@@ -4,7 +4,15 @@ Le numéro de version Android est `0.1.<numéro d’exécution GitHub Actions>`.
 
 Légende : **validée** = essayée sur deux téléphones ; **à valider** = livrée mais pas encore essayée sur les téléphones.
 
-## Partage réglé élément par élément (1er janvier 2027, à valider)
+## Déplacer des événements plus facilement (1er janvier 2027, à valider)
+
+- **Déplacer vers PIMSync** (agenda) : recherche par titre, prochains événements en premier, choix de l'agenda PIMSync d'arrivée parmi ceux qui sont modifiables sur ce téléphone.
+- **👥 à côté du nom** dans l'appli Agenda du téléphone : agenda partagé avec les proches, cumulable avec 🔒. Affichage seul : le nom synchronisé et celui que voient les proches ne changent pas.
+- **Libellé « 👥 Partagé »** sur les contacts partagés, dans l'appli Contacts. Il reste sur ce téléphone : ni journal, ni proches, ni export. L'ajouter ou le retirer à la main ne change pas le partage, la synchro le remet en accord.
+- Le compte PIMSync porte le logo de l'application dans les réglages Android. Les applications Google dessinent elles-mêmes la pastille « P » : PIMSync ne peut pas la changer.
+- Déplacement d'un événement Google vers PIMSync (0.4.66 et avant) : essayé par Greg, réussi.
+
+## Partage réglé élément par élément (1er janvier 2027, APK 0.4.66, à valider)
 
 Demandes de Greg.
 

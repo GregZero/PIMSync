@@ -395,7 +395,7 @@ class MainActivity : Activity() {
         addView(actionRow("Nouvel événement", "Ouvre l’agenda : choisis le calendrier PIMSync") { openNewEvent() }, UiKit.matchWidth(dp(10)))
         addView(text(
             "Les agendas PIMSync apparaissent dans Google Agenda, Samsung Agenda ou Etar sous le compte PIMSync. " +
-                "L’import et le déplacement vont dans l’agenda « PIMSync » ; change ensuite l’agenda d’un événement dans ton appli Agenda. " +
+                "L’import va dans l’agenda « PIMSync » ; change ensuite l’agenda d’un événement dans ton appli Agenda. " +
                 "Pris en charge : titre, lieu, description, horaires, journée entière, fuseau, répétitions, rappels. " +
                 "Les invités ne sont pas synchronisés.",
             13f, UiKit.MUTED
@@ -507,6 +507,7 @@ class MainActivity : Activity() {
                 steps[2] to "tes proches le voient, et ceux qui ont le mot de passe peuvent le changer.",
                 steps[3] to "modifiable, avec la note. Pour les contacts seulement."))
             addView(text("🔒 Agenda avec mot de passe : seuls ceux à qui tu donnes ce mot de passe le voient.", 13f, UiKit.MUTED))
+            addView(text("👥 Dans les applis du téléphone : ce que tu partages avec tes proches. À côté du nom pour un agenda, libellé « 👥 Partagé » pour un contact.", 13f, UiKit.MUTED))
         }, UiKit.matchWidth())
         addView(secondaryButton("Vérifier si Android autorise l’écriture dans PIMSync") { diagnoseWritableAccount() }, UiKit.matchWidth(dp(4)))
         addView(secondaryButton("Voir comment Android range un contact") { inspectContact() }, UiKit.matchWidth(dp(8)))

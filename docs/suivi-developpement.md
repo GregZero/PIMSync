@@ -44,6 +44,7 @@ PIMSync synchronise des contacts entre téléphones Android sans serveur : chaqu
 - **31 décembre 2026** — Greg, APK 0.3.60 : sa photo d'écran montre un contact PIMSync avec photo de profil, pseudo, relation et favori. Il s'agit sans doute du second téléphone (Greg ne l'a pas précisé, à confirmer). Déplacement d'un contact vers PIMSync essayé ensuite : « Ça a fonctionné ».
 - **31 décembre 2026** — Demande de Greg : masquer les comptes d'applications dans « Déplacer vers PIMSync », avec une option pour les afficher, à livrer dans la 0.4. Codé, à valider.
 - **1er janvier 2027** — Greg : l'application recrée un répertoire « PIMSync » dans celui qu'il a préparé. Corrigé, à valider : le sous-dossier s'appelle « data », et un bouton renomme les anciens.
+- **1er janvier 2027** — Greg, APK 0.4.66 ou antérieure : « Déplacer vers PIMSync » d'un événement Google fonctionne. Google Agenda ne permet pas ce changement de compte lui-même. Demandes : recherche, prochains événements en premier, choix de l'agenda d'arrivée, et signes 👥 dans Agenda et Contacts (codé, essayé sur téléphones simulés, à valider).
 
 ## Décisions
 

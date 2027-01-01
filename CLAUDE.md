@@ -46,6 +46,7 @@ Ne lis pas tout le dépôt par défaut : va au fichier utile.
 - Contenu binaire d’une ligne supplémentaire : fichiers `devices/<identifiant>/images/<sha256>.bin`, cités par la fiche (`ContactBlob`), écrits avant l’opération. SYNC2 `3w:` = image pas encore arrivée.
 - Lire une fiche du journal par `ContactPayload.read`, jamais par `VCardCodec.decode` seul : les versions antérieures à la 0.3 (sans ligne `X-PIMSYNC-FORMAT`) décalaient les adresses et perdaient photo, surnom et types de numéro.
 - `SYNC1` d'une fiche : version du journal ; `SYNC2` : format connu de ce téléphone (`2:`, `3:`) et empreinte de la vignette, pour ne pas recompresser une photo inchangée.
+- Signes de partage (👥 dans le nom affiché d’un agenda, libellé « 👥 Partagé » d’un contact, repéré par `Groups.SYNC1`) : posés par la synchro sur ce téléphone, jamais dans le journal, chez les proches ni dans un export.
 - Non synchronisés, car propres au téléphone : sonnerie, SIM préférée, position des favoris, lignes citant une adresse `content://`. Inventaire : `docs/donnees-contact.md`.
 - Toute écriture au journal passe par `JournalLock.write`, avec un `SnapshotStore` par action.
 

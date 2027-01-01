@@ -55,8 +55,9 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
                     "Attendez la fin de Syncthing ou mettez l’application à jour, puis relancez la synchronisation."
             }
             val engine = PimSyncEngine(store, deviceId)
-            val defs = readDefinitions(engine.inspectAll(), deviceId)
-            val calendars = applyCalendars(account, defs)
+            val inspected = engine.inspectAll().associateBy { it.objectId }
+            val defs = readDefinitions(inspected.values.toList(), deviceId)
+            val calendars = applyCalendars(account, defs) { ShareMark.of(inspected[ShareMark.id(it.objectId)]).covers(it) }
             upload(calendars, defs, engine)
             download(calendars, engine, deviceId)
             if (CommonFolder.syncCalendars(context, engine)) download(calendars, engine, deviceId)
@@ -125,12 +126,12 @@ class PimSyncCalendarSyncAdapter(private val context: Context) : AbstractThreade
     }
 
     /** Crée, met à jour ou retire les calendriers Android selon les agendas et leur mode ici. Renvoie agenda → calendrier. */
-    private fun applyCalendars(account: Account, defs: Map<String, CalendarDef>): Map<String, Long> {
+    private fun applyCalendars(account: Account, defs: Map<String, CalendarDef>, isShared: (CalendarDef) -> Boolean): Map<String, Long> {
         val shown = linkedMapOf<String, Long>()
         for (def in defs.values) {
             if (!CalendarSettings.visible(context, def)) continue
             val readOnly = CalendarSettings.mode(context, def.objectId) == CalendarMode.READ_ONLY
-            val name = def.name + if (def.isPrivate) " 🔒" else ""
+            val name = PimSyncCalendar.shownName(def, isShared(def))
             shown[def.objectId] = PimSyncCalendar.ensureNamed(context, PimSyncCalendar.androidName(def.objectId), name, def.color, readOnly, account)
         }
         PimSyncCalendar.ourCalendars(context, account).forEach { (id, name) ->
